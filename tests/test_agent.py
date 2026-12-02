@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from conftest import RESULTS, FakeTavily, fake_model, final, search_call
 
@@ -12,6 +14,23 @@ def test_search_tool_registers_results_and_returns_ids():
     assert output.startswith("[S1] Report A\nhttps://a.example/report\nRevenue grew 20% in 2025.")
     assert "[S2] News B" in output
     assert [s.id for s in registry.all()] == ["S1", "S2"]
+
+
+def test_search_tool_passes_time_range_only_when_set():
+    tavily = FakeTavily(RESULTS)
+    search = make_search_tool(tavily, SourceRegistry())
+    search.invoke({"query": "q"})
+    search.invoke({"query": "q", "time_range": "year"})
+    assert "time_range" not in tavily.kwargs[0]
+    assert tavily.kwargs[1]["time_range"] == "year"
+
+
+def test_system_prompt_states_today():
+    model = fake_model(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    run("q", model, FakeTavily(RESULTS), today=date(2026, 12, 2))
+    first_call = model.seen[0]
+    assert first_call[0].type == "system"
+    assert "Today is 2026-12-02." in first_call[0].content
 
 
 def test_search_tool_reports_empty_results():
@@ -100,6 +119,13 @@ def test_spans_carry_no_content(spans):
         for value in span.attributes.values():
             assert "secret" not in str(value)
             assert "Revenue" not in str(value)
+
+
+def test_empty_answer_triggers_repair():
+    model = fake_model(search_call("q"), final(""), final("Revenue grew 20% in 2025 [S1]."))
+    result = run("q", model, FakeTavily(RESULTS))
+    assert result.repair_passes == 1
+    assert result.verdict.accepted
 
 
 def test_load_model_requires_provider():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ToolCallLimitMiddleware, ToolRetryMiddleware
@@ -10,7 +11,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 
-from cited_agent.prompts import SYSTEM_PROMPT, repair_prompt
+from cited_agent.prompts import repair_prompt, system_prompt
 from cited_agent.registry import Source, SourceRegistry
 from cited_agent.tools import SearchClient, make_search_tool
 from cited_agent.tracing import TracingMiddleware, model_name, tracer
@@ -40,7 +41,9 @@ def load_model(spec: str) -> BaseChatModel:
     if provider == "nebius":
         from langchain_nebius import ChatNebius
 
-        return ChatNebius(model=name)
+        # Hidden reasoning spent the whole output budget in a live run and left
+        # the answer empty. The verifier and repair pass catch errors instead.
+        return ChatNebius(model=name, extra_body={"chat_template_kwargs": {"enable_thinking": False}})
     return init_chat_model(name, model_provider=provider)
 
 
@@ -57,6 +60,7 @@ def run(
     search_client: SearchClient,
     max_searches: int = 4,
     max_repairs: int = 1,
+    today: date | None = None,
 ) -> RunResult:
     """Answer a question with cited sources. Both loops are bounded: at most
     max_searches searches per pass and max_repairs repair passes."""
@@ -65,7 +69,7 @@ def run(
     agent = create_agent(
         model=model,
         tools=[make_search_tool(search_client, registry)],
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt(today or date.today()),
         middleware=[
             tracing,
             ToolRetryMiddleware(max_retries=2, initial_delay=1.0),

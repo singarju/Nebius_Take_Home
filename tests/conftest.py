@@ -9,6 +9,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic import Field
 
 # The global tracer provider can be set only once per process.
 EXPORTER = InMemorySpanExporter()
@@ -25,10 +26,17 @@ def spans():
 
 
 class FakeModel(GenericFakeChatModel):
-    """Scripted chat model. bind_tools is a no-op because the replies are fixed."""
+    """Scripted chat model that records its inputs. bind_tools is a no-op because the
+    replies are fixed."""
+
+    seen: list[list[Any]] = Field(default_factory=list)
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> FakeModel:
         return self
+
+    def _generate(self, messages: list[Any], *args: Any, **kwargs: Any) -> Any:
+        self.seen.append(messages)
+        return super()._generate(messages, *args, **kwargs)
 
 
 def fake_model(*replies: AIMessage) -> FakeModel:
@@ -52,9 +60,11 @@ class FakeTavily:
         self.results = results
         self.fail_times = fail_times
         self.queries: list[str] = []
+        self.kwargs: list[dict[str, Any]] = []
 
     def search(self, query: str, **kwargs: Any) -> dict[str, Any]:
         self.queries.append(query)
+        self.kwargs.append(kwargs)
         if self.fail_times:
             self.fail_times -= 1
             raise TimeoutError("Tavily timed out")

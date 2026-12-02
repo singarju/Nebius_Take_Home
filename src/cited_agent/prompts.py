@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from cited_agent.verifier import Issue
 
 SYSTEM_PROMPT = """You are a careful research assistant.
+Today is {today}. Read "this year", "recent", and "latest" relative to today, and
+pass time_range to web_search when the question is about a recent period.
 Use the web_search tool for any current or factual information.
 Each search result starts with a source ID such as [S1].
 
@@ -21,6 +25,11 @@ REPAIR_PROMPT = """Your answer failed the citation check:
 
 Rewrite the full answer so it passes. Fix or remove each failing sentence.
 Search again only if you need a source for a claim you want to keep."""
+
+
+def system_prompt(today: date) -> str:
+    # Without the date the model answers "this year" from its training cutoff.
+    return SYSTEM_PROMPT.format(today=today.isoformat())
 
 
 def repair_prompt(issues: list[Issue]) -> str:

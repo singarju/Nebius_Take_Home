@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from langchain_core.tools import BaseTool, tool
 
 from cited_agent.registry import SourceRegistry
 
 SEARCH_TIMEOUT_SECONDS = 20
+TimeRange = Literal["day", "week", "month", "year"]
 
 
 class SearchClient(Protocol):
@@ -17,9 +18,15 @@ class SearchClient(Protocol):
 
 def make_search_tool(client: SearchClient, registry: SourceRegistry, max_results: int = 5) -> BaseTool:
     @tool
-    def web_search(query: str) -> str:
-        """Search the web. Returns results, each starting with a source ID to cite."""
-        response = client.search(query, max_results=max_results, timeout=SEARCH_TIMEOUT_SECONDS)
+    def web_search(query: str, time_range: TimeRange | None = None) -> str:
+        """Search the web. Returns results, each starting with a source ID to cite.
+
+        Args:
+            query: What to search for.
+            time_range: Only return results from the last day, week, month, or year.
+        """
+        filters = {"time_range": time_range} if time_range else {}
+        response = client.search(query, max_results=max_results, timeout=SEARCH_TIMEOUT_SECONDS, **filters)
         results = response.get("results", [])
         if not results:
             return f"No results for {query!r}. Try a different query."
