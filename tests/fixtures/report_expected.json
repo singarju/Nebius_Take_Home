@@ -1,0 +1,36 @@
+{
+  "n": 6,
+  "overall": {
+    "false_accept": {"k": 1, "n": 3, "rate": 0.333, "low": 0.061, "high": 0.792},
+    "false_reject": {"k": 1, "n": 3, "rate": 0.333, "low": 0.061, "high": 0.792}
+  },
+  "by_set": {
+    "held_out": {
+      "false_accept": {"k": 0, "n": 1, "rate": 0.0, "low": 0.0, "high": 0.793},
+      "false_reject": {"k": 1, "n": 2, "rate": 0.5, "low": 0.095, "high": 0.905}
+    },
+    "regression": {
+      "false_accept": {"k": 1, "n": 2, "rate": 0.5, "low": 0.095, "high": 0.905},
+      "false_reject": {"k": 0, "n": 1, "rate": 0.0, "low": 0.0, "high": 0.793}
+    }
+  },
+  "by_origin": {
+    "live": {
+      "false_accept": {"k": 0, "n": 1, "rate": 0.0, "low": 0.0, "high": 0.793},
+      "false_reject": {"k": 0, "n": 1, "rate": 0.0, "low": 0.0, "high": 0.793}
+    },
+    "synthetic": {
+      "false_accept": {"k": 1, "n": 2, "rate": 0.5, "low": 0.095, "high": 0.905},
+      "false_reject": {"k": 1, "n": 2, "rate": 0.5, "low": 0.095, "high": 0.905}
+    }
+  },
+  "false_accept_by_error_type": {
+    "fake_source": {"k": 0, "n": 1, "rate": 0.0, "low": 0.0, "high": 0.793},
+    "number": {"k": 0, "n": 1, "rate": 0.0, "low": 0.0, "high": 0.793},
+    "wrong_meaning": {"k": 1, "n": 1, "rate": 1.0, "low": 0.207, "high": 1.0}
+  },
+  "misjudged": [
+    {"id": "r3", "set": "regression", "error_type": "wrong_meaning", "outcome": "false_accept", "issues": []},
+    {"id": "h1", "set": "held_out", "error_type": "none", "outcome": "false_reject", "issues": ["uncited: claim has no citation"]}
+  ]
+}
