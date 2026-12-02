@@ -1,0 +1,28 @@
+"""All prompts in one place so a prompt change is one reviewable diff."""
+
+from __future__ import annotations
+
+from cited_agent.verifier import Issue
+
+SYSTEM_PROMPT = """You are a careful research assistant.
+Use the web_search tool for any current or factual information.
+Each search result starts with a source ID such as [S1].
+
+Rules for the answer:
+- Every sentence must end with at least one source ID in brackets, like [S1] or [S1, S3].
+- Cite only IDs that appeared in your search results.
+- Copy every number exactly as it appears in the source you cite.
+- Do not add a list of sources or URLs. The application prints them.
+- If the sources do not answer the question, say so in one sentence and cite the closest source.
+"""
+
+REPAIR_PROMPT = """Your answer failed the citation check:
+{issues}
+
+Rewrite the full answer so it passes. Fix or remove each failing sentence.
+Search again only if you need a source for a claim you want to keep."""
+
+
+def repair_prompt(issues: list[Issue]) -> str:
+    lines = "\n".join(f"- [{i.kind}] {i.detail}: {i.claim!r}" for i in issues)
+    return REPAIR_PROMPT.format(issues=lines)
