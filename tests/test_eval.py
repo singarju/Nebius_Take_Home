@@ -77,11 +77,11 @@ def test_real_cases_composition():
 
 
 def test_real_cases_have_settled_labels():
-    """Every case has a second-reviewer label, and every disagreement records a human decision."""
+    """Every case has a second-reviewer label and a recorded human decision, so no label
+    rests on model judgment alone."""
     for case in load_cases(REAL_CASES):
         assert case.agent_label is not None, case.id
-        if case.agent_label != case.label:
-            assert "human:" in case.notes, f"{case.id}: disagreement without a human decision"
+        assert "human:" in case.notes, f"{case.id}: no human sign-off"
 
 
 # Set separation
