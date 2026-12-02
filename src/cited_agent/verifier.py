@@ -9,7 +9,7 @@ from typing import Literal
 
 from cited_agent.registry import SourceRegistry
 
-IssueKind = Literal["uncited", "fake_source", "number"]
+IssueKind = Literal["empty", "uncited", "fake_source", "number"]
 
 CITATION = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 LEADING_CITATIONS = re.compile(rf"^(?:{CITATION.pattern}[\s.]*)+")
@@ -65,8 +65,13 @@ def _numbers(text: str) -> set[str]:
 def verify(answer: str, registry: SourceRegistry) -> Verdict:
     """Check that every claim cites a registered source and that every number in a
     claim appears in at least one source it cites. Meaning is not checked."""
+    claims = split_claims(answer)
+    if not claims:
+        # "Every claim is cited" is vacuously true of nothing; an empty answer
+        # must never pass.
+        return Verdict([Issue("empty", "", "answer has no text")])
     issues: list[Issue] = []
-    for claim in split_claims(answer):
+    for claim in claims:
         ids = cited_ids(claim)
         if not ids:
             issues.append(Issue("uncited", claim, "claim has no citation"))

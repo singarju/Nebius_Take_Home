@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import uuid
 from dataclasses import asdict
 from pathlib import Path
@@ -20,6 +21,15 @@ from cited_agent.evals.report import build_report, passes_gate, regression_false
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 console = Console()
+
+
+@app.callback()
+def _utf8_output() -> None:
+    # Model output contains characters such as U+202F that a legacy Windows code
+    # page cannot encode; replacing them beats crashing after a paid run.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 
 DEFAULT_CASES = Path("evals/cases.jsonl")
 DEFAULT_BASELINE = Path("evals/baseline.json")
@@ -103,9 +113,11 @@ def ask(
         if trace_file:
             trace_file.close()
 
+    # Save before printing so a display error cannot lose a paid run.
+    case_id = capture_case(result, capture, capture_set) if capture else None
     print_result(result)
-    if capture:
-        console.print(f"Captured case {capture_case(result, capture, capture_set)} in {capture}")
+    if case_id:
+        console.print(f"Captured case {case_id} in {capture}")
     if not result.verdict.accepted:
         raise typer.Exit(code=2)
 

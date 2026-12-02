@@ -69,6 +69,18 @@ def test_capture_writes_unlabeled_live_case(offline, tmp_path):
         load_cases(path)
 
 
+def test_capture_survives_a_display_error(offline, tmp_path, monkeypatch):
+    offline(search_call("revenue"), final("Revenue grew 20% in 2025 [S1]."))
+
+    def broken_print(result):
+        raise UnicodeEncodeError("charmap", " ", 0, 1, "undefined")
+
+    monkeypatch.setattr("cited_agent.cli.print_result", broken_print)
+    path = tmp_path / "captured.jsonl"
+    runner.invoke(app, ["ask", "q", "--capture", str(path)])
+    assert path.exists()
+
+
 def test_eval_passes_gate(tmp_path):
     baseline = tmp_path / "baseline.json"
     baseline.write_text('{"regression_false_accept_rate": 0.5}')

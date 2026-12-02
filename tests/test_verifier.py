@@ -28,6 +28,12 @@ def test_headings_and_bullets():
     assert split_claims("# Summary\n\n- Revenue grew [S1].") == ["Revenue grew [S1]."]
 
 
+def test_empty_answer_is_rejected():
+    # A live reasoning model once spent its whole budget thinking and returned "".
+    assert kinds("") == ["empty"]
+    assert kinds("## Summary\n\n") == ["empty"]
+
+
 def test_uncited_claim():
     assert kinds("Revenue grew 20% [S1]. Profits doubled.") == ["uncited"]
 
