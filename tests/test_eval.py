@@ -69,8 +69,9 @@ REAL_CASES = Path(__file__).parents[1] / "evals" / "cases.jsonl"
 
 def test_real_cases_composition():
     cases = load_cases(REAL_CASES)
-    assert Counter(c.set for c in cases) == {"regression": 12, "held_out": 8}
-    assert Counter(c.label for c in cases) == {"correct": 10, "incorrect": 10}
+    assert Counter(c.set for c in cases) == {"regression": 12, "held_out": 10}
+    assert Counter(c.origin for c in cases) == {"synthetic": 20, "live": 2}
+    assert Counter(c.label for c in cases) == {"correct": 10, "incorrect": 12}
     errors = Counter(c.error_type for c in cases if c.label == "incorrect")
     assert set(errors) == {"number", "fake_source", "uncited", "wrong_meaning"}
     assert min(errors.values()) >= 2
