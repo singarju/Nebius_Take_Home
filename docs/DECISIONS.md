@@ -71,6 +71,14 @@ sentence break counts, common abbreviations re-join, and more than three words
 after the last citation are uncited. Rejected: a full sentence parser, too much
 code for the gain.
 
+**When unsure, split.** A second review found two more holes. Re-joining after any
+initialism let "... in the U.S. Lumora is the leader [S1]." hide an uncited
+sentence, and the tail rule rejected "According to its report [S1], revenue rose
+38%." Now "U.S.", "etc." and "Inc." re-join only before a lowercase word or a number,
+and a citation in a leading attribution covers its sentence. The cost is a false
+reject on "the U.S. Treasury ...". A false reject is visible and a false accept is
+not, so we chose the false reject.
+
 **Number-check gaps are pinned, not fixed.** A changed unit, swapped figures,
 numbers in words, and coincidental matches pass. Fixing them needs matching a
 number to what it measures, which is the meaning check. Each is a
