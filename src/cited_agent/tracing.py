@@ -22,6 +22,11 @@ def model_name(model: Any) -> str:
     return getattr(model, "model_name", None) or getattr(model, "model", None) or type(model).__name__
 
 
+def provider_name(model: Any) -> str:
+    """Provider from the LangChain integration package, e.g. langchain_nebius -> nebius."""
+    return type(model).__module__.split(".")[0].removeprefix("langchain_")
+
+
 class TracingMiddleware(AgentMiddleware):
     """Emits one span per model call and per tool call, and totals usage for the run."""
 
@@ -36,6 +41,7 @@ class TracingMiddleware(AgentMiddleware):
         with tracer.start_as_current_span(f"chat {name}") as span:
             span.set_attribute("gen_ai.operation.name", "chat")
             span.set_attribute("gen_ai.request.model", name)
+            span.set_attribute("gen_ai.provider.name", provider_name(request.model))
             response = handler(request)
             messages = getattr(response, "result", None) or [response]
             usage = getattr(messages[-1], "usage_metadata", None) or {}

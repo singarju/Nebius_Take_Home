@@ -14,7 +14,7 @@ from langchain_core.messages import HumanMessage
 from cited_agent.prompts import repair_prompt, system_prompt
 from cited_agent.registry import Source, SourceRegistry
 from cited_agent.tools import SearchClient, make_search_tool
-from cited_agent.tracing import TracingMiddleware, model_name, tracer
+from cited_agent.tracing import TracingMiddleware, model_name, provider_name, tracer
 from cited_agent.verifier import Verdict, verify
 
 DEFAULT_MODEL = "nebius:nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B"
@@ -81,6 +81,7 @@ def run(
         span.set_attribute("gen_ai.operation.name", "invoke_agent")
         span.set_attribute("gen_ai.agent.name", "cited_agent")
         span.set_attribute("gen_ai.request.model", model_name(model))
+        span.set_attribute("gen_ai.provider.name", provider_name(model))
 
         messages = agent.invoke({"messages": [HumanMessage(question)]})["messages"]
         answer = answer_text(messages[-1])

@@ -6,6 +6,7 @@ from conftest import RESULTS, FakeTavily, fake_model, final, search_call
 from cited_agent.agent import load_model, run
 from cited_agent.registry import SourceRegistry
 from cited_agent.tools import make_search_tool
+from cited_agent.tracing import provider_name
 
 
 def test_search_tool_registers_results_and_returns_ids():
@@ -115,6 +116,7 @@ def test_spans_follow_genai_conventions(spans):
     assert (tool["gen_ai.operation.name"], tool["gen_ai.tool.name"]) == ("execute_tool", "web_search")
     root = finished[-1].attributes
     assert root["gen_ai.operation.name"] == "invoke_agent"
+    assert root["gen_ai.provider.name"] == "conftest"  # the fake model's module
     assert root["cited_agent.search_count"] == 1
     assert root["gen_ai.usage.input_tokens"] == 30
     assert root["cited_agent.accepted"] is True
@@ -136,6 +138,14 @@ def test_empty_answer_triggers_repair():
     result = run("q", model, FakeTavily(RESULTS))
     assert result.repair_passes == 1
     assert result.verdict.accepted
+
+
+def test_nebius_model_has_reasoning_off_and_provider_name(monkeypatch):
+    monkeypatch.setenv("NEBIUS_API_KEY", "test")
+    model = load_model("nebius:org/model")
+    assert model.model_name == "org/model"
+    assert model.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert provider_name(model) == "nebius"
 
 
 def test_load_model_requires_provider():
