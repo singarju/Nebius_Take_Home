@@ -25,8 +25,7 @@ REPAIR_PROMPT = """Your answer failed the citation check:
 {issues}
 
 Rewrite the full answer so it passes. Fix or remove each failing sentence.
-Cite with plain square brackets exactly like [S1] or [S1, S3]. Other formats,
-such as 【S1†L2】, are not recognized and count as uncited.
+Cite with plain square brackets exactly like [S1] or [S1, S3].
 Search again only if you need a source for a claim you want to keep."""
 
 

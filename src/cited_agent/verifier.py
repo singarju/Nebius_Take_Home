@@ -14,6 +14,9 @@ from cited_agent.registry import SourceRegistry
 IssueKind = Literal["empty", "uncited", "fake_source", "number"]
 
 CITATION = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
+# Nemotron drifts to OpenAI-style 【S2】 or 【S2†L3】 citations and kept them through
+# a repair prompt that asked for [S2]. The ID is what matters, so read them as [S2].
+FULLWIDTH_CITATION = re.compile(r"【\s*(S\d+(?:\s*,\s*S\d+)*)(?:†[^】]*)?】")
 LEADING_CITATIONS = re.compile(rf"^(?:{CITATION.pattern}[\s.]*)+")
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
@@ -83,7 +86,7 @@ def _numbers(text: str) -> set[str]:
 def verify(answer: str, registry: SourceRegistry) -> Verdict:
     """Check that every claim cites a registered source and that every number in a
     claim appears in at least one source it cites. Meaning is not checked."""
-    claims = split_claims(answer)
+    claims = split_claims(FULLWIDTH_CITATION.sub(r"[\1]", answer))
     if not claims:
         # "Every claim is cited" is vacuously true of nothing; an empty answer
         # must never pass.

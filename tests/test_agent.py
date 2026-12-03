@@ -60,13 +60,11 @@ def test_bad_answer_triggers_exactly_one_repair():
     assert result.verdict.accepted
 
 
-def test_repair_prompt_names_the_citation_format():
-    # Live, the model cited as 【S1†L2】 and repeated it after a repair that did
-    # not say which format the checker reads.
-    model = fake_model(search_call("q"), final("Revenue grew 20% in 2025【S1†L2】."), final("x [S1]."))
+def test_repair_prompt_lists_issues_and_the_citation_format():
+    model = fake_model(search_call("q"), final("Revenue grew 50% [S1]."), final("x [S1]."))
     run("q", model, FakeTavily(RESULTS))
     repair_message = model.seen[-1][-1].content
-    assert "[uncited]" in repair_message
+    assert "[number]" in repair_message
     assert "exactly like [S1]" in repair_message
 
 

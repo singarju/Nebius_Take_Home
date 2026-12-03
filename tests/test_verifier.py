@@ -36,6 +36,24 @@ def test_empty_answer_is_rejected():
     assert kinds("## Summary\n\n") == ["empty"]
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Revenue grew 20% in 2025【S1】.",
+        "Revenue grew 20% in 2025【S1†L2】.",
+        "It hired 1,200 people【S1,S2】.",
+    ],
+)
+def test_fullwidth_citations_are_read_as_ids(answer):
+    # Seen in 3 of 3 live runs where the model drifted from [S1].
+    assert verify(answer, REGISTRY).accepted
+
+
+def test_fullwidth_citations_are_still_checked():
+    assert kinds("Revenue grew 20%【S9】.") == ["fake_source"]
+    assert kinds("Revenue grew 25%【S1†L2】.") == ["number"]
+
+
 def test_uncited_claim():
     assert kinds("Revenue grew 20% [S1]. Profits doubled.") == ["uncited"]
 
