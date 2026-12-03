@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from cited_agent.evals.cases import CaseError, check_unique, load_cases, parse_case
-from cited_agent.evals.report import build_report, passes_gate, score, wilson
+from cited_agent.evals.report import build_report, gate_failures, score, wilson
+from cited_agent.verifier import Issue, Verdict
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SOURCE = {"id": "S1", "url": "https://a", "title": "A", "content": "Revenue grew 20% in 2025."}
@@ -132,8 +133,22 @@ def test_report_matches_fixture():
 # Gate
 
 
-def test_gate_fails_when_false_accepts_rise_on_regression_only():
+def test_gate_checks_both_regression_rates():
     report = build_report(score(load_cases(FIXTURES / "report_cases.jsonl")))
-    # Fixture regression set: 1 false accept out of 2 incorrect cases.
-    assert passes_gate(report, baseline=0.5)
-    assert not passes_gate(report, baseline=0.0)
+    # Fixture regression set: false accept 1/2, false reject 0/1.
+    assert gate_failures(report, {"false_accept": 0.5, "false_reject": 0.0}) == []
+    assert gate_failures(report, {"false_accept": 0.0, "false_reject": 0.0}) == [
+        "regression false accept 50% > baseline 0%"
+    ]
+
+
+def test_gate_fails_a_verifier_that_rejects_everything(monkeypatch):
+    """Rejecting everything drives false accepts to zero; only the false reject
+    gate catches it."""
+    monkeypatch.setattr(
+        "cited_agent.evals.report.verify", lambda answer, registry: Verdict([Issue("uncited", answer, "x")])
+    )
+    report = build_report(score(load_cases(REAL_CASES)))
+    baseline = json.loads((REAL_CASES.parent / "baseline.json").read_text(encoding="utf-8"))
+    failures = gate_failures(report, baseline)
+    assert len(failures) == 1 and failures[0].startswith("regression false reject 100%")

@@ -1,1 +1,1 @@
-{"regression_false_accept_rate": 0.167}
+{"false_accept": 0.167, "false_reject": 0.167}

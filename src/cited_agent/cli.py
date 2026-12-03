@@ -17,7 +17,7 @@ from rich.markup import escape
 
 from cited_agent.agent import DEFAULT_MODEL, RunResult, load_model, run
 from cited_agent.evals.cases import load_cases
-from cited_agent.evals.report import build_report, passes_gate, regression_false_accept_rate, render, score
+from cited_agent.evals.report import build_report, gate_failures, regression_rates, render, score
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 console = Console()
@@ -125,21 +125,37 @@ def ask(
 @app.command("eval")
 def eval_command(
     cases: Annotated[Path, typer.Option(help="Labeled cases, one JSON object per line")] = DEFAULT_CASES,
-    baseline: Annotated[Path, typer.Option(help="Stored regression false accept rate")] = DEFAULT_BASELINE,
-    write_baseline: Annotated[bool, typer.Option(help="Store the current rate as the new baseline")] = False,
+    baseline: Annotated[Path, typer.Option(help="Stored regression error rates")] = DEFAULT_BASELINE,
+    write_baseline: Annotated[bool, typer.Option(help="Store the current rates as the new baseline")] = False,
+    force: Annotated[bool, typer.Option(help="Allow --write-baseline to raise a rate")] = False,
 ) -> None:
-    """Replay labeled cases through the verifier. Exit 1 if regression false accepts rise."""
+    """Replay labeled cases through the verifier. Exit 1 if a regression error rate rises."""
     report = build_report(score(load_cases(cases)))
     console.print(render(report), highlight=False, markup=False)
 
-    current = regression_false_accept_rate(report)
+    current = regression_rates(report)
+    stored = json.loads(baseline.read_text(encoding="utf-8")) if baseline.exists() else None
     if write_baseline:
-        baseline.write_text(json.dumps({"regression_false_accept_rate": current}) + "\n", encoding="utf-8")
-        console.print(f"\nBaseline set to {current:.0%}")
+        # Lowering the bar must be a deliberate act, or the baseline drifts up
+        # one convenient rewrite at a time.
+        raised = [name for name in current if stored and current[name] > stored[name]]
+        if raised and not force:
+            console.print(
+                f"[bold red]Refusing to raise baseline for {', '.join(raised)}.[/bold red] Use --force."
+            )
+            raise typer.Exit(code=1)
+        baseline.write_text(json.dumps(current) + "\n", encoding="utf-8")
+        console.print(f"\nBaseline set to {_rates_text(current)}")
         return
-    stored = json.loads(baseline.read_text(encoding="utf-8"))["regression_false_accept_rate"]
-    summary = f"regression false accept {current:.0%} vs baseline {stored:.0%}"
-    if not passes_gate(report, stored):
-        console.print(f"\n[bold red]Gate failed:[/bold red] {summary}")
+    if stored is None:
+        console.print(f"[bold red]No baseline at {baseline}.[/bold red] Run with --write-baseline first.")
         raise typer.Exit(code=1)
-    console.print(f"\nGate passed: {summary}")
+    failures = gate_failures(report, stored)
+    if failures:
+        console.print("\n[bold red]Gate failed:[/bold red] " + "; ".join(failures))
+        raise typer.Exit(code=1)
+    console.print(f"\nGate passed: regression {_rates_text(current)} vs baseline {_rates_text(stored)}")
+
+
+def _rates_text(rates: dict[str, float]) -> str:
+    return ", ".join(f"{name.replace('_', ' ')} {value:.0%}" for name, value in rates.items())

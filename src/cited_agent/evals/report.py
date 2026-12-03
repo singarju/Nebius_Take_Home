@@ -124,11 +124,20 @@ def render(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def regression_false_accept_rate(report: dict[str, Any]) -> float:
-    return report["by_set"]["regression"]["false_accept"]["rate"] or 0.0
+GATED_RATES = ("false_accept", "false_reject")
 
 
-def passes_gate(report: dict[str, Any], baseline: float) -> bool:
-    """Only the regression set gates. The held-out set is reported, never tuned
-    against, so it stays an honest estimate."""
-    return regression_false_accept_rate(report) <= baseline
+def regression_rates(report: dict[str, Any]) -> dict[str, float]:
+    regression = report["by_set"]["regression"]
+    return {name: regression[name]["rate"] or 0.0 for name in GATED_RATES}
+
+
+def gate_failures(report: dict[str, Any], baseline: dict[str, float]) -> list[str]:
+    """Both regression rates gate, because either one alone can be gamed: a verifier
+    that rejects everything has no false accepts. The held-out set is reported only."""
+    current = regression_rates(report)
+    return [
+        f"regression {name.replace('_', ' ')} {current[name]:.0%} > baseline {baseline[name]:.0%}"
+        for name in GATED_RATES
+        if current[name] > baseline[name]
+    ]

@@ -81,12 +81,14 @@ def test_capture_survives_a_display_error(offline, tmp_path, monkeypatch):
     assert path.exists()
 
 
+def eval_args(baseline):
+    return ["eval", "--cases", str(FIXTURES / "report_cases.jsonl"), "--baseline", str(baseline)]
+
+
 def test_eval_passes_gate(tmp_path):
     baseline = tmp_path / "baseline.json"
-    baseline.write_text('{"regression_false_accept_rate": 0.5}')
-    result = runner.invoke(
-        app, ["eval", "--cases", str(FIXTURES / "report_cases.jsonl"), "--baseline", str(baseline)]
-    )
+    baseline.write_text('{"false_accept": 0.5, "false_reject": 0.0}')
+    result = runner.invoke(app, eval_args(baseline))
     assert result.exit_code == 0, result.output
     assert "Misjudged cases (2)" in result.output
     assert "Gate passed" in result.output
@@ -94,16 +96,31 @@ def test_eval_passes_gate(tmp_path):
 
 def test_eval_fails_gate_when_false_accepts_rise(tmp_path):
     baseline = tmp_path / "baseline.json"
-    baseline.write_text('{"regression_false_accept_rate": 0.0}')
-    result = runner.invoke(
-        app, ["eval", "--cases", str(FIXTURES / "report_cases.jsonl"), "--baseline", str(baseline)]
-    )
+    baseline.write_text('{"false_accept": 0.0, "false_reject": 0.0}')
+    result = runner.invoke(app, eval_args(baseline))
     assert result.exit_code == 1
     assert "Gate failed" in result.output
 
 
+def test_eval_needs_a_baseline(tmp_path):
+    result = runner.invoke(app, eval_args(tmp_path / "missing.json"))
+    assert result.exit_code == 1
+    assert "No baseline" in result.output
+
+
 def test_eval_writes_baseline(tmp_path):
     baseline = tmp_path / "baseline.json"
-    args = ["eval", "--cases", str(FIXTURES / "report_cases.jsonl"), "--baseline", str(baseline)]
-    assert runner.invoke(app, [*args, "--write-baseline"]).exit_code == 0
-    assert json.loads(baseline.read_text()) == {"regression_false_accept_rate": 0.5}
+    assert runner.invoke(app, [*eval_args(baseline), "--write-baseline"]).exit_code == 0
+    assert json.loads(baseline.read_text()) == {"false_accept": 0.5, "false_reject": 0.0}
+
+
+def test_write_baseline_refuses_to_raise_a_rate_without_force(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text('{"false_accept": 0.0, "false_reject": 0.0}')
+    result = runner.invoke(app, [*eval_args(baseline), "--write-baseline"])
+    assert result.exit_code == 1
+    assert "Refusing to raise baseline for false_accept" in result.output
+    assert json.loads(baseline.read_text())["false_accept"] == 0.0
+
+    assert runner.invoke(app, [*eval_args(baseline), "--write-baseline", "--force"]).exit_code == 0
+    assert json.loads(baseline.read_text())["false_accept"] == 0.5
