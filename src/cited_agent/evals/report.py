@@ -95,7 +95,7 @@ def build_report(scored: list[Scored]) -> dict[str, Any]:
     }
 
 
-def _fmt(r: dict[str, Any]) -> str:
+def _format_rate(r: dict[str, Any]) -> str:
     if r["n"] == 0:
         return "n/a (n=0)"
     return f"{r['k']}/{r['n']} = {r['rate']:.0%}  [95% CI {r['low']:.0%}-{r['high']:.0%}]"
@@ -110,12 +110,12 @@ def render(report: dict[str, Any]) -> str:
     ]:
         lines.append(title)
         for name, rates in groups.items():
-            lines.append(f"  {name:<11} false accept {_fmt(rates['false_accept'])}")
-            lines.append(f"  {'':<11} false reject {_fmt(rates['false_reject'])}")
+            lines.append(f"  {name:<11} false accept {_format_rate(rates['false_accept'])}")
+            lines.append(f"  {'':<11} false reject {_format_rate(rates['false_reject'])}")
         lines.append("")
     lines.append("False accept by error type")
     for name, r in report["false_accept_by_error_type"].items():
-        lines.append(f"  {name:<14} {_fmt(r)}")
+        lines.append(f"  {name:<14} {_format_rate(r)}")
     lines.append("")
     lines.append(f"Misjudged cases ({len(report['misjudged'])})")
     for m in report["misjudged"]:
