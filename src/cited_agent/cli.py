@@ -1,4 +1,4 @@
-"""Command line: ask a question, or run the offline eval."""
+"""Command line: ask a question, run the offline verifier eval, or run the live agent eval."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 import sys
 import uuid
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 
@@ -16,8 +17,10 @@ from rich.console import Console
 from rich.markup import escape
 
 from cited_agent.agent import DEFAULT_MODEL, RunResult, load_model, run
+from cited_agent.evals.agent_eval import AgentRecord, regressions, summarize, timed
 from cited_agent.evals.cases import load_cases
 from cited_agent.evals.report import build_report, gate_failures, regression_rates, render, score
+from cited_agent.prompts import prompt_version
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 console = Console()
@@ -33,12 +36,21 @@ def _utf8_output() -> None:
 
 DEFAULT_CASES = Path("evals/cases.jsonl")
 DEFAULT_BASELINE = Path("evals/baseline.json")
+DEFAULT_QUESTIONS = Path("evals/questions.txt")
+DEFAULT_RUNS = Path("evals/agent_runs")
 
 
 def require_env(name: str, where: str) -> None:
     if not os.getenv(name):
         console.print(f"[bold red]Missing {name}.[/bold red] Create a key at {where} and put it in .env")
         raise typer.Exit(code=1)
+
+
+def require_keys(model: str) -> None:
+    load_dotenv()
+    require_env("TAVILY_API_KEY", "https://app.tavily.com")
+    if model.startswith("nebius:"):
+        require_env("NEBIUS_API_KEY", "https://tokenfactory.nebius.com")
 
 
 def print_result(result: RunResult) -> None:
@@ -92,11 +104,7 @@ def ask(
     capture_set: Annotated[str, typer.Option(help="Eval set for --capture")] = "held_out",
 ) -> None:
     """Research a question and print an answer with checked citations."""
-    load_dotenv()
-    require_env("TAVILY_API_KEY", "https://app.tavily.com")
-    if model.startswith("nebius:"):
-        require_env("NEBIUS_API_KEY", "https://tokenfactory.nebius.com")
-
+    require_keys(model)
     from tavily import TavilyClient
 
     trace_file = None
@@ -159,3 +167,60 @@ def eval_command(
 
 def _rates_text(rates: dict[str, float]) -> str:
     return ", ".join(f"{name.replace('_', ' ')} {value:.0%}" for name, value in rates.items())
+
+
+@app.command("agent-eval")
+def agent_eval_command(
+    questions: Annotated[Path, typer.Option(help="Fixed questions, one per line")] = DEFAULT_QUESTIONS,
+    model: Annotated[str, typer.Option(help="provider:model")] = DEFAULT_MODEL,
+    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = 4,
+    out_dir: Annotated[Path, typer.Option(help="Where to save the run")] = DEFAULT_RUNS,
+    compare: Annotated[Path | None, typer.Option(help="Earlier run to compare against")] = None,
+    capture: Annotated[Path | None, typer.Option(help="Append every answer as an unlabeled case")] = None,
+) -> None:
+    """Run the live agent on fixed questions. With --compare, exit 1 if answers got worse."""
+    require_keys(model)
+    from tavily import TavilyClient
+
+    question_list = [q.strip() for q in questions.read_text(encoding="utf-8").splitlines() if q.strip()]
+    previous = json.loads(compare.read_text(encoding="utf-8")) if compare else None
+    if previous and previous["questions"] != question_list:
+        console.print("[bold red]Cannot compare:[/bold red] the runs used different questions.")
+        raise typer.Exit(code=1)
+
+    records = []
+    for question in question_list:
+        result, seconds = timed(run, question, load_model(model), TavilyClient(), max_searches=max_searches)
+        record = AgentRecord.from_result(result, seconds)
+        records.append(record)
+        if capture:
+            capture_case(result, capture, "held_out")
+        status = "pass" if record.passed_final else "FAIL " + ",".join(record.issue_kinds)
+        console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
+
+    summary = summarize(records)
+    run_doc = {
+        "date": date.today().isoformat(),
+        "model": model,
+        "prompt_version": prompt_version(),
+        "questions": question_list,
+        "summary": summary,
+        "records": [asdict(r) for r in records],
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = (
+        out_dir
+        / f"{run_doc['date']}_{model.replace(':', '_').replace('/', '_')}_{run_doc['prompt_version']}.json"
+    )
+    out.write_text(json.dumps(run_doc, indent=1) + "\n", encoding="utf-8")
+
+    console.print(f"\nmodel={model} prompt={run_doc['prompt_version']} saved to {out}")
+    for name, value in summary.items():
+        before = f"  (was {previous['summary'][name]})" if previous else ""
+        console.print(f"  {name:<20} {value}{before}")
+    if previous:
+        found = regressions(summary, previous["summary"])
+        if found:
+            console.print("[bold red]Worse than the compared run:[/bold red] " + "; ".join(found))
+            raise typer.Exit(code=1)
+        console.print("No regression against the compared run.")

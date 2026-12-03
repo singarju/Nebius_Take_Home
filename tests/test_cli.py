@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from cited_agent.cli import app
 from cited_agent.evals.cases import FIELDS, CaseError, load_cases
+from cited_agent.prompts import prompt_version
 
 FIXTURES = Path(__file__).parent / "fixtures"
 runner = CliRunner()
@@ -124,3 +125,36 @@ def test_write_baseline_refuses_to_raise_a_rate_without_force(tmp_path):
 
     assert runner.invoke(app, [*eval_args(baseline), "--write-baseline", "--force"]).exit_code == 0
     assert json.loads(baseline.read_text())["false_accept"] == 0.5
+
+
+def test_agent_eval_saves_a_versioned_run_and_compares(offline, tmp_path):
+    questions = tmp_path / "questions.txt"
+    questions.write_text("How did revenue change?\nHow many people were hired?\n")
+    runs = tmp_path / "runs"
+    args = ["agent-eval", "--questions", str(questions), "--out-dir", str(runs)]
+
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    result = runner.invoke(app, [*args, "--capture", str(tmp_path / "captured.jsonl")])
+    assert result.exit_code == 0, result.output
+    [saved] = list(runs.iterdir())
+    good = json.loads(saved.read_text())
+    assert good["prompt_version"] == prompt_version()
+    assert good["summary"]["pass_rate_final"] == 1.0
+    assert len((tmp_path / "captured.jsonl").read_text().splitlines()) == 2
+
+    # Same questions, worse answers: the comparison fails the run.
+    saved.rename(tmp_path / "good.json")
+    offline(search_call("q"), final("Revenue grew 50% [S1]."), final("Still 70% [S1]."))
+    result = runner.invoke(app, [*args, "--compare", str(tmp_path / "good.json")])
+    assert result.exit_code == 1
+    assert "pass_rate_final fell from 100% to 0%" in result.output
+
+
+def test_agent_eval_refuses_to_compare_different_questions(offline, tmp_path):
+    questions = tmp_path / "questions.txt"
+    questions.write_text("New question?\n")
+    previous = tmp_path / "previous.json"
+    previous.write_text(json.dumps({"questions": ["Old question?"], "summary": {}}))
+    result = runner.invoke(app, ["agent-eval", "--questions", str(questions), "--compare", str(previous)])
+    assert result.exit_code == 1
+    assert "different questions" in result.output

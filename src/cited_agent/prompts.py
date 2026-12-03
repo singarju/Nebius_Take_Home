@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 
 from cited_agent.verifier import Issue
@@ -27,6 +28,11 @@ Rewrite the full answer so it passes. Fix or remove each failing sentence.
 Cite with plain square brackets exactly like [S1] or [S1, S3]. Other formats,
 such as 【S1†L2】, are not recognized and count as uncited.
 Search again only if you need a source for a claim you want to keep."""
+
+
+def prompt_version() -> str:
+    """Short hash of every prompt, so agent eval runs record which prompts produced them."""
+    return hashlib.sha256((SYSTEM_PROMPT + REPAIR_PROMPT).encode()).hexdigest()[:8]
 
 
 def system_prompt(today: date) -> str:
