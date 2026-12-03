@@ -9,7 +9,7 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import ToolCallLimitMiddleware, ToolRetryMiddleware
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from cited_agent.prompts import repair_prompt, system_prompt
 from cited_agent.registry import Source, SourceRegistry
@@ -47,7 +47,7 @@ def load_model(spec: str) -> BaseChatModel:
     return init_chat_model(name, model_provider=provider)
 
 
-def answer_text(message) -> str:
+def answer_text(message: BaseMessage) -> str:
     content = message.content
     if isinstance(content, str):
         return content

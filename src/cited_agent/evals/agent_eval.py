@@ -10,6 +10,7 @@ labeled and added to evals/cases.jsonl.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from statistics import mean
 from typing import Any
@@ -49,7 +50,7 @@ class AgentRecord:
         )
 
 
-def timed(fn, *args, **kwargs) -> tuple[Any, float]:
+def timed[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> tuple[T, float]:
     start = time.perf_counter()
     result = fn(*args, **kwargs)
     return result, time.perf_counter() - start
