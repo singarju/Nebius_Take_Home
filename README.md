@@ -24,8 +24,9 @@ sees the answer.
 
 What the loops found:
 
-- On 22 labeled cases, the verifier caught every planted uncited sentence, invented
-  source, and changed number, but passed **4 of 6** answers whose meaning was wrong.
+- On 28 labeled cases, the verifier caught every planted uncited sentence, invented
+  source, and changed number, but passed **7 of 10** answers whose meaning was wrong,
+  4 of them from live runs.
   An adversarial review then found more holes; three are fixed and four are pinned as
   known-gap tests.
 - On 6 fixed live questions, the agent passed the check on 2 of 6 the first time it was
@@ -33,7 +34,7 @@ What the loops found:
   exist. The verifier caught both. Two later runs with one unchanged prompt scored 1/6
   and 5/6, so a single run of 6 questions cannot tell a better prompt from luck.
 
-One of the wrong-meaning answers came from a live run:
+One of the live wrong-meaning answers it passed:
 
 ```
 $ uv run cited-agent ask "What changed in the AI search market this year?"
@@ -121,25 +122,25 @@ called, so it is free and gives the same result every run. A false accept is an
 incorrect answer the verifier passed. A false reject is a correct answer it failed.
 Rates come with 95% Wilson intervals, which stay honest at small n.
 
-**Data.** 22 cases in [`evals/cases.jsonl`](evals/cases.jsonl).
+**Data.** 28 cases in [`evals/cases.jsonl`](evals/cases.jsonl).
 
 | | Regression | Held-out | Total |
 |---|---|---|---|
 | Synthetic | 12 | 8 | 20 |
-| Live | 0 | 2 | 2 |
-| Correct / incorrect | 6 / 6 | 4 / 6 | 10 / 12 |
+| Live | 0 | 8 | 8 |
+| Correct / incorrect | 6 / 6 | 4 / 12 | 10 / 18 |
 
 - **Synthetic cases** use invented sources, marked `[synthetic]` with `example.com`
   URLs: ten topics, one correct and one incorrect answer each. Number, fake-source,
   and uncited errors were written by hand. Wrong-meaning errors were written by an
   adversarial agent told to keep every number and citation valid.
-- **Live cases** are real runs captured with `--capture`. Both came from runs that
-  also drove fixes (the date and citation-format changes), so the
-  held-out set is not clean for live data.
+- **Live cases** are real runs captured with `--capture`. The first two came from runs
+  that also drove fixes (the date and citation-format changes), so the held-out set is
+  not clean for live data. The other six are the answers to the 6 agent-eval questions.
 - **Labels.** A second agent labeled every case blind (no IDs, notes, or verifier
-  output). It agreed on all 22. That is weak evidence: the errors were planted, and
+  output). It agreed on all 28. That is weak evidence: the errors were planted, and
   the labeler shares a model family with the author. The human decided the borderline
-  `velo-ok` case and the labels and error types of both live cases. The first sign-off
+  `velo-ok` case and signed off the labels and error types of all eight live cases. The first sign-off
   on the other cases was one pass over a summary table; after an adversarial review
   flagged that, each case's notes were rewritten to record what was checked against
   which source.
@@ -150,25 +151,29 @@ Rates come with 95% Wilson intervals, which stay honest at small n.
 | Error type | False accepts | 95% CI |
 |---|---|---|
 | number | 0 / 2 | 0–66% |
-| fake_source | 0 / 2 | 0–66% |
+| fake_source | 0 / 4 | 0–49% |
 | uncited | 0 / 2 | 0–66% |
-| **wrong_meaning** | **4 / 6** | **30–90%** |
+| **wrong_meaning** | **7 / 10** | **40–89%** |
 | False rejects (correct answers) | 1 / 10 | 2–40% |
 
 What this says, and does not say:
 
-- The 0/2 results for number, fake_source, and uncited are close to circular: those
+- The zero results for number, fake_source, and uncited are close to circular: those
   cases were written to exercise exactly those rules. They show the rules run, not
   that they are complete. The verifier still accepts a changed unit ("$38 million" for
   38%), swapped figures, numbers in words, and a number that matches by coincidence.
   Each is a test named `test_known_gap_*` in `tests/test_verifier.py`.
 - It does not check meaning. Swapped entities, reversed claims, and narrowed scope pass.
-- The two wrong-meaning cases it rejected were rejected for unrelated reasons (an
-  uncited filler sentence, and numbers rounded in the live answer). The scorer
-  compares verdicts, not reasons, so the real miss rate is likely higher than 4 of 6.
+  On live answers this is the main failure: it passed 4 of the 6 live wrong-meaning
+  answers. Both live fake-source answers (no search, then an invented `[S1]`) were caught.
+- Of the 3 wrong-meaning cases it rejected, 2 were rejected for unrelated reasons (an
+  uncited filler sentence, and numbers rounded in a live answer). The third,
+  `live-fd25da55`, cites S4 for a figure only S3 holds, which the number check catches.
+  The scorer compares verdicts, not reasons, so the real miss rate is likely higher
+  than 7 of 10.
 - The one false reject opened with "Here is what the study found." Strict
   per-sentence citation punishes filler.
-- With n = 2 per error type, this is a smoke check, not a claim of trust.
+- With n = 2 to 10 per error type, this is a smoke check, not a claim of trust.
 
 **Gate.** `evals/baseline.json` stores the regression false accept and false reject
 rates (17% each). `cited-agent eval` exits 1 if either rises. Gating on false accepts
@@ -310,9 +315,9 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
   tell whether "U.S." ends a sentence, it splits, so it can reject a correct
   "U.S. Treasury" sentence. It is not a parser.
 - **The agent skips search on some questions.** Found by the agent eval, not yet fixed.
-- **Small, mostly synthetic data.** 22 verifier cases (20 synthetic) and 6 agent
+- **Small, mostly synthetic data.** 28 verifier cases (20 synthetic) and 6 agent
   questions. Agent-written attacks match errors an agent finds easy to write. The
-  live held-out cases came from runs that drove fixes.
+  first two live held-out cases came from runs that drove fixes.
 - **The agent compare gate is noisy at n = 6:** one unchanged prompt scored 1/6 and
   5/6 on first try. The agent eval is not in CI.
 - **Search results are Tavily snippets.** A claim can be true on the page but absent
@@ -325,7 +330,7 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
 ```
 src/cited_agent/          agent, verifier, registry, tools, tracing, prompts, CLI
 src/cited_agent/evals/    verifier eval (cases, report, gate) and agent eval
-evals/                    cases.jsonl (22 labeled), baseline.json, questions.txt, agent_runs/
+evals/                    cases.jsonl (28 labeled), baseline.json, questions.txt, agent_runs/
 tests/                    89 offline tests, fake model and fake Tavily
 docs/                     DECISIONS.md, sample_trace.jsonl, sample_report.txt
 TECHNICAL_STATEMENT.md

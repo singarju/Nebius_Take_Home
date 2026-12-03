@@ -1,33 +1,36 @@
-Cases: 22
+Cases: 28
 
 Overall
-  all         false accept 4/12 = 33%  [95% CI 14%-61%]
+  all         false accept 7/18 = 39%  [95% CI 20%-61%]
               false reject 1/10 = 10%  [95% CI 2%-40%]
 
 By set
-  held_out    false accept 3/6 = 50%  [95% CI 19%-81%]
+  held_out    false accept 6/12 = 50%  [95% CI 25%-75%]
               false reject 0/4 = 0%  [95% CI 0%-49%]
   regression  false accept 1/6 = 17%  [95% CI 3%-56%]
               false reject 1/6 = 17%  [95% CI 3%-56%]
 
 By origin
-  live        false accept 1/2 = 50%  [95% CI 10%-90%]
+  live        false accept 4/8 = 50%  [95% CI 22%-78%]
               false reject n/a (n=0)
   synthetic   false accept 3/10 = 30%  [95% CI 11%-60%]
               false reject 1/10 = 10%  [95% CI 2%-40%]
 
 False accept by error type
-  fake_source    0/2 = 0%  [95% CI 0%-66%]
+  fake_source    0/4 = 0%  [95% CI 0%-49%]
   number         0/2 = 0%  [95% CI 0%-66%]
   uncited        0/2 = 0%  [95% CI 0%-66%]
-  wrong_meaning  4/6 = 67%  [95% CI 30%-90%]
+  wrong_meaning  7/10 = 70%  [95% CI 40%-89%]
 
-Misjudged cases (5)
+Misjudged cases (8)
   novari-ok [regression, none] false_reject: uncited: claim has no citation
   arctic-bad [regression, wrong_meaning] false_accept: verifier found no issue
   orrin-bad [held_out, wrong_meaning] false_accept: verifier found no issue
   tamsin-bad [held_out, wrong_meaning] false_accept: verifier found no issue
   live-70c15d8d [held_out, wrong_meaning] false_accept: verifier found no issue
+  live-189f4ef4 [held_out, wrong_meaning] false_accept: verifier found no issue
+  live-4696416d [held_out, wrong_meaning] false_accept: verifier found no issue
+  live-840b0c40 [held_out, wrong_meaning] false_accept: verifier found no issue
 
 Gate passed: regression false accept 17%, false reject 17% vs baseline false 
 accept 17%, false reject 17%

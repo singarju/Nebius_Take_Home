@@ -110,21 +110,22 @@ make it the next change measured with `--compare`, rather than widen this PR.
 **20 synthetic cases to start, split 12 regression / 8 held-out.** Ten topics
 with one correct and one incorrect answer each. Incorrect cases cover number,
 fake_source, uncited, and wrong_meaning, at least two each. Two live cases were
-added to held-out later.
+added to held-out later, then the six answers to the agent-eval questions.
 
 **Adversarial agent writes the wrong-meaning cases.** It was told to keep
 every number and citation valid, so only meaning is wrong. Limit: these match
 errors an agent finds easy to write, not the errors a live model makes.
 
 **Blind second labeler.** A separate agent labeled every case without IDs,
-notes, or verifier output. It agreed on all 22. Limit: it is the same model
+notes, or verifier output. It agreed on all 28. Limit: it is the same model
 family as the author, so errors may correlate.
 
 **Human sign-off on every label.** Required by a test. One borderline case,
 `velo-ok` ("independent test" for a review site's "our test"), was kept as
 correct by the human. The first sign-off on the remaining cases was one pass
-over a summary table. An adversarial review called that thin, so the human
-rewrote every case's notes to record what was checked against which source.
+over a summary table. An adversarial review called that thin. An agent then drafted per-case notes
+recording what was checked against which source, and the human checked and
+signed them off; two notes were corrected (`arctic-bad`, `velo-ok`).
 
 **Live case error types.** `live-113e774f` was first proposed as `number` (a
 rounded figure). After the blind review found attribution and scope errors, the
@@ -134,7 +135,7 @@ human changed it to `wrong_meaning`, its main failure.
 zero and are too narrow at n = 2.
 
 **Only the regression set gates.** A test fails if a question appears in both
-sets. Limit: both live held-out cases came from runs that drove fixes, so the
+sets. Limit: the first two live held-out cases came from runs that drove fixes, so the
 held-out set is not clean for live data.
 
 **Scorer compares verdicts, not reasons.** Known limit: two wrong-meaning cases

@@ -18,7 +18,7 @@ A deterministic verifier checks that every sentence is cited, every cited ID was
 retrieved, and every number appears in a cited source. A failed answer gets one
 repair pass; if it still fails, the user sees each flagged sentence.
 
-**2. Verifier eval: does "Passed" mean anything?** 22 labeled answers are replayed
+**2. Verifier eval: does "Passed" mean anything?** 28 labeled answers are replayed
 through the verifier with no model calls. The report gives false accept and false
 reject rates with 95% Wilson intervals, by error type, set, and origin. CI fails if
 either regression rate rises. Gating both matters: a verifier that rejects
@@ -37,8 +37,8 @@ and carry counts, IDs, and verdicts, never content, so traces can be shared.
 ## What the loops found
 
 - **The verifier checks form, not meaning.** It caught the planted uncited,
-  fake-source, and changed-number errors, but passed 4 of 6 wrong-meaning answers,
-  one of them live. Those 0/2 results are close to circular, since the cases were
+  fake-source, and changed-number errors, but passed 7 of 10 wrong-meaning answers,
+  4 of them live. Those zero results are close to circular, since the cases were
   written for those rules. An adversarial review found seven more ways past it:
   three are fixed, four are pinned as known-gap tests.
 - **The agent skipped search.** On 2 of 6 live questions it answered without
@@ -74,7 +74,7 @@ and the option rejected.
 
 ## Limits
 
-22 verifier cases (20 synthetic) and 6 agent questions make these smoke checks,
+28 verifier cases (20 synthetic) and 6 agent questions make these smoke checks,
 not proof of trust. Meaning is not checked; an entailment or LLM-judge step is
 next, and the verifier eval is the harness to measure it. Deliberately left out:
 a UI, caching, extra integrations, and multi-agent planning.
