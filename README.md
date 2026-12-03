@@ -1,14 +1,31 @@
-# cited-agent
+# cited-agent: an evaluation loop for cited answers
 
-A research agent whose answers a reader can check in seconds, and an eval that
-measures how far that check can be trusted.
+The starter agent had no way to tell a good answer from a bad one. This project adds
+an evaluation loop that measures whether the agent's cited answers can be trusted, and
+fails CI when a change makes them less trustworthy.
 
-The starter agent answered with "source URLs when available". A reader could not
-tell which sentence came from which page, or whether the page said it at all.
-This version makes every sentence cite a source the agent actually retrieved, checks
-that mechanically before the user sees the answer, and measures where the check fails.
+```
+capture ──► label ──► replay ──► report ──► gate
+live runs    human +    through    false accept /   CI exits 1 if the
+saved as     blind      the        false reject     regression false
+eval cases   agent      verifier   with 95% CIs     accept rate rises
+```
 
-An excerpt from a real run (case `live-70c15d8d`):
+1. **Capture.** `ask --capture` saves a real run (question, sources, answer) as an unlabeled case.
+2. **Label.** A human labels each case, a second agent labels it blind, and the human signs off.
+3. **Replay.** `cited-agent eval` runs every saved answer through the citation verifier.
+   It makes no model calls, so it's free and deterministic.
+4. **Report.** False accept and false reject rates with 95% Wilson intervals, by error
+   type, set, and origin, with every misjudged case listed.
+5. **Gate.** CI fails if the regression set's false accept rate rises above the baseline.
+
+What it evaluates: every sentence in an answer must cite a source ID (`[S1]`) the agent
+actually retrieved, and a deterministic verifier checks citations and numbers before the
+user sees the answer.
+
+What it found, on 22 labeled cases: the verifier caught every uncited sentence, invented
+source, and changed number, but passed **4 of 6** answers whose meaning was wrong. One
+of those came from a live run:
 
 ```
 $ uv run cited-agent ask "What changed in the AI search market this year?"
@@ -28,7 +45,7 @@ searches=1 repairs=1 tokens in/out=5187/644
 
 Every number in it is in the cited source. The answer is still wrong. The source
 says "by 2032–2034", not "by 2034", and the question asked about 2026. The
-[Evaluation](#evaluation) section measures how often that happens.
+[Evaluation](#evaluation) section has the method, the full results, and the limits.
 
 ## Quick start
 
