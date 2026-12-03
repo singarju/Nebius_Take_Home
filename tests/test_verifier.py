@@ -170,3 +170,23 @@ def test_sign_and_leading_decimal_are_part_of_the_number():
     assert check("The rate was 5 points [S1].") == ["number"]
     assert check("The change was -20% and the rate was 0.5 points [S1].") == []
     assert check("Growth was 13.6-15.6% [S1].") == []  # a range, not a negative number
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "In 2025 revenue grew 20% [S1], and the firm will acquire a rival.",
+        "Per capita revenue grew 20% [S1], and the firm will acquire a rival.",
+    ],
+)
+def test_opening_phrase_that_is_not_an_attribution_does_not_cover_the_sentence(answer):
+    # Found by Greptile: any sentence starting with "In" skipped the uncited-tail rule.
+    assert kinds(answer) == ["uncited"]
+
+
+def test_range_after_a_unit_is_not_a_negative_number():
+    # Found by Greptile: "20%-30%" read the upper end as -30.
+    registry = SourceRegistry.from_sources(
+        [Source("S1", "https://a", "A", "Growth ranged from 20%-30%, or $5-$7 a share.")]
+    )
+    assert verify("The upper end was 30% [S1], or $7 a share.", registry).accepted

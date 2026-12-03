@@ -246,3 +246,14 @@ def test_agent_eval_keeps_finished_questions_when_a_later_one_fails(offline, tmp
     )
     assert compared.exit_code == 1
     assert "stopped before every question ran" in compared.output
+
+
+def test_terminal_escapes_in_web_text_are_not_printed(offline, monkeypatch):
+    # Found by Greptile: an ESC sequence in a page title could rewrite the screen.
+    hostile = [{**RESULTS[0], "title": "Report\x1b[2J\x1b]52;c;ZXZpbA==\x07 A"}]
+    monkeypatch.setattr("tavily.TavilyClient", lambda: FakeTavily(hostile))
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1].\x1bc"))
+    result = runner.invoke(app, ["ask", "q"])
+    assert result.exit_code == 0, result.output
+    assert "\x1b" not in result.output
+    assert "Report[2J]52;c;ZXZpbA== A" in result.output

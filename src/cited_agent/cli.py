@@ -53,19 +53,26 @@ def require_keys(model: str) -> None:
         require_env("NEBIUS_API_KEY", "https://tokenfactory.nebius.com")
 
 
+def shown(text: str, keep_newlines: bool = False) -> str:
+    """Untrusted web or model text, safe to print: no Rich markup, and no control
+    characters, since an ESC sequence could rewrite the screen (a fake "Passed")."""
+    kept = "".join(ch for ch in text if ch.isprintable() or (keep_newlines and ch == "\n") or ch == "\t")
+    return escape(kept)
+
+
 def print_result(result: RunResult) -> None:
     console.rule("Answer")
-    console.print(escape(result.answer))
+    console.print(shown(result.answer, keep_newlines=True))
     console.rule("Sources")
     for source in result.sources:
-        console.print(f"[bold]\\[{source.id}][/bold] {escape(source.title)}\n      {escape(source.url)}")
+        console.print(f"[bold]\\[{source.id}][/bold] {shown(source.title)}\n      {shown(source.url)}")
     console.rule("Citation check")
     if result.verdict.accepted:
         console.print("[green]Passed:[/green] every sentence cites a retrieved source and its numbers match.")
     else:
         console.print("[bold red]Failed. Treat the flagged sentences as unverified:[/bold red]")
         for issue in result.verdict.issues:
-            console.print(f"  \\[{issue.kind}] {escape(issue.detail)}: {escape(issue.claim)}")
+            console.print(f"  \\[{issue.kind}] {shown(issue.detail)}: {shown(issue.claim)}")
     console.print(
         f"[dim]searches={result.search_count} repairs={result.repair_passes} "
         f"tokens in/out={result.input_tokens}/{result.output_tokens}[/dim]"

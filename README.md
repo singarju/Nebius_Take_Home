@@ -331,7 +331,7 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
 src/cited_agent/          agent, verifier, registry, tools, tracing, prompts, CLI
 src/cited_agent/evals/    verifier eval (cases, report, gate) and agent eval
 evals/                    cases.jsonl (28 labeled), baseline.json, questions.txt, agent_runs/
-tests/                    89 offline tests, fake model and fake Tavily
+tests/                    93 offline tests, fake model and fake Tavily
 docs/                     DECISIONS.md, sample_trace.jsonl, sample_report.txt
 TECHNICAL_STATEMENT.md
 ```

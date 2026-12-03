@@ -19,8 +19,9 @@ CITATION = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 FULLWIDTH_CITATION = re.compile(r"【\s*(S\d+(?:\s*,\s*S\d+)*)(?:†[^】]*)?】")
 LEADING_CITATIONS = re.compile(rf"^(?:{CITATION.pattern}[\s.]*)+")
 # A sign or a leading decimal point is part of the number: "-20%" is not "20%", and
-# ".5" is not "5". A hyphen right after a digit ("13.6-15.6%") is a range, not a sign.
-NUMBER = re.compile(r"(?<![\w.])[-−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)|\d[\d,]*(?:\.\d+)?")
+# ".5" is not "5". A minus is a sign only at the start of a word; one right after
+# anything else ("13.6-15.6%", "20%-30%", "$5-$7") is a range.
+NUMBER = re.compile(r"(?:(?<![^\s(\[\"'“])[-−])?(?:\d[\d,]*(?:\.\d+)?|(?<![\w.])\.\d+)")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
 # A break after these is never a sentence end ("e.g. Bing", "Dr. Lee").
 NEVER_ENDS_SENTENCE = re.compile(r"\b(?:e\.g|i\.e|vs|approx|Dr|Mr|Mrs|Ms|No)\.$")
@@ -35,10 +36,13 @@ CONTINUES_SENTENCE = re.compile(r"^[a-z0-9]")
 MAX_UNCITED_TAIL_WORDS = 3
 WORD = re.compile(r"[A-Za-z]+")
 # A citation inside a leading attribution covers the rest of the sentence:
-# "According to its annual report [S1], revenue rose 38%."
+# "According to its annual report [S1], revenue rose 38%." A bare "In" is not an
+# attribution ("In 2025 revenue grew [S1], and ..."), so it needs a named document.
+DOCUMENT = r"(?:report|filing|study|survey|statement|release|article|paper|announcement|letter|analysis)s?"
 ATTRIBUTION_LEAD = re.compile(
-    rf"^(?:According to|As (?:reported|stated|noted|shown) (?:in|by)|Per|Citing|In)\b"
-    rf"[^\[\].!?]{{0,80}}{CITATION.pattern}\s*,"
+    r"^(?:(?:According to|As (?:reported|stated|noted|shown) (?:in|by)|Per(?! capita)|Citing)\b"
+    r"[^\[\].!?]{0,80}"
+    rf"|In\b[^\[\].!?]{{0,60}}\b{DOCUMENT}\s*){CITATION.pattern}\s*,"
 )
 
 
