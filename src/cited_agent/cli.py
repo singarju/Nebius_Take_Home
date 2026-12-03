@@ -7,7 +7,7 @@ import os
 import sys
 import uuid
 from dataclasses import asdict
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -199,8 +199,10 @@ def agent_eval_command(
         console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
 
     summary = summarize(records)
+    started = datetime.now()
     run_doc = {
-        "date": date.today().isoformat(),
+        "date": started.date().isoformat(),
+        "started": started.isoformat(timespec="seconds"),
         "model": model,
         "prompt_version": prompt_version(),
         "questions": question_list,
@@ -208,10 +210,10 @@ def agent_eval_command(
         "records": [asdict(r) for r in records],
     }
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = (
-        out_dir
-        / f"{run_doc['date']}_{model.replace(':', '_').replace('/', '_')}_{run_doc['prompt_version']}.json"
-    )
+    # The time is in the name because repeat runs of one prompt and model are the
+    # point: a date-only name made the second run overwrite the first.
+    model_slug = model.replace(":", "_").replace("/", "_")
+    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{run_doc['prompt_version']}.json"
     out.write_text(json.dumps(run_doc, indent=1) + "\n", encoding="utf-8")
 
     console.print(f"\nmodel={model} prompt={run_doc['prompt_version']} saved to {out}")

@@ -30,7 +30,8 @@ What the loops found:
   known-gap tests.
 - On 6 fixed live questions, the agent passed the check on 2 of 6 the first time it was
   run. It answered 2 questions **without searching** and cited sources that did not
-  exist. The verifier caught both.
+  exist. The verifier caught both. Two later runs with one unchanged prompt scored 1/6
+  and 5/6, so a single run of 6 questions cannot tell a better prompt from luck.
 
 One of the wrong-meaning answers came from a live run:
 
@@ -197,6 +198,7 @@ answers, so a passing answer can still be wrong.
 |---|---|---|---|---|---|
 | 1 | `3df3b9e0` | 2 / 6 | 2 / 6 | 0.67 | 3,452 / 282 |
 | 2 (`【S#】` accepted) | `1fa1f4ee` | 1 / 6 | 3 / 6 | 1.5 | 8,568 / 344 |
+| 3 (same as run 2) | `1fa1f4ee` | 5 / 6 | 5 / 6 | 1.17 | 3,818 / 224 |
 
 What the runs showed:
 
@@ -206,13 +208,13 @@ What the runs showed:
   it is the next agent change to measure with `--compare`.
 - **The model drifted to `【S2】` citations** in 3 of 3 affected live runs, even after
   the repair prompt named the `[S1]` format. The verifier now reads `【S2】` and
-  `【S2†L3】` as `[S2]`. The final pass rate went from 2/6 to 3/6, but at n = 6 that
-  is within run-to-run variation (next point), so it does not show the change helped.
-- **The compare gate is noisy at n = 6.** Run 2 failed `--compare` because the
-  first-try pass rate fell from 2/6 to 1/6. The change could only make the verifier
-  accept more, so that drop is run-to-run variation in the live agent: one flipped
-  answer moves a rate by 17 points. Treat `--compare` as a prompt to look, not a
-  verdict, until each question runs several times.
+  `【S2†L3】` as `[S2]`. The runs cannot show whether that helped (next point).
+- **Run-to-run variation swamps the signal at n = 6.** Runs 2 and 3 used the same
+  prompt and model, and the first-try pass rate went from 1/6 to 5/6. Run 2 also
+  failed `--compare` against run 1 on a change that could only make the verifier more
+  lenient. So `--compare` on one run of 6 questions is a prompt to look, not a
+  verdict. It needs several runs per question, or many more questions, before it can
+  gate anything.
 
 The agent eval is not in CI: it needs keys and is not deterministic.
 
@@ -271,7 +273,8 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
 - **Small, mostly synthetic data.** 22 verifier cases (20 synthetic) and 6 agent
   questions. Agent-written attacks match errors an agent finds easy to write. The
   live held-out cases came from runs that drove fixes.
-- **The agent compare gate is noisy at n = 6**, and the agent eval is not in CI.
+- **The agent compare gate is noisy at n = 6:** one unchanged prompt scored 1/6 and
+  5/6 on first try. The agent eval is not in CI.
 - **Search results are Tavily snippets.** A claim can be true on the page but absent
   from the snippet, which the verifier treats as unsupported.
 - **Not tested offline:** the trace file exporter, `init_chat_model` providers, and
@@ -283,7 +286,7 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
 src/cited_agent/          agent, verifier, registry, tools, tracing, prompts, CLI
 src/cited_agent/evals/    verifier eval (cases, report, gate) and agent eval
 evals/                    cases.jsonl (22 labeled), baseline.json, questions.txt, agent_runs/
-tests/                    73 offline tests, fake model and fake Tavily
+tests/                    74 offline tests, fake model and fake Tavily
 docs/                     DECISIONS.md, sample_trace.jsonl, sample_report.txt
 TECHNICAL_STATEMENT.md
 ```

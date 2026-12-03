@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -158,3 +159,18 @@ def test_agent_eval_refuses_to_compare_different_questions(offline, tmp_path):
     result = runner.invoke(app, ["agent-eval", "--questions", str(questions), "--compare", str(previous)])
     assert result.exit_code == 1
     assert "different questions" in result.output
+
+
+def test_repeat_agent_eval_runs_do_not_overwrite(offline, tmp_path, monkeypatch):
+    questions = tmp_path / "questions.txt"
+    questions.write_text("How did revenue change?\n")
+    runs = tmp_path / "runs"
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    for second in (1, 2):
+        stamp = datetime(2026, 12, 3, 10, 0, second)
+        monkeypatch.setattr(
+            "cited_agent.cli.datetime", type("Clock", (), {"now": staticmethod(lambda s=stamp: s)})
+        )
+        args = ["agent-eval", "--questions", str(questions), "--out-dir", str(runs)]
+        assert runner.invoke(app, args).exit_code == 0
+    assert len(list(runs.iterdir())) == 2

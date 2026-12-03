@@ -91,8 +91,9 @@ cannot drift up by accident.
 
 **Agent eval measures citation discipline, not truth.** Truth needs labels; the
 agent eval's `--capture` feeds answers into the labeled set. Its compare step
-proved noisy at 6 questions (a change that could only make the verifier more
-lenient lowered the first-try pass rate), so it informs rather than gates.
+proved noisy at 6 questions: two runs of one unchanged prompt passed 1/6 and 5/6
+on the first try. So it informs rather than gates. Run files are named by start
+time, because repeat runs are needed and a date-only name let one overwrite another.
 
 **Agent skipping search: reported, not fixed.** The agent eval found 2 of 6
 answers with no search and invented citations. The human chose to report it and

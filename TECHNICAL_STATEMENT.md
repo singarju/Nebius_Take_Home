@@ -48,9 +48,9 @@ and carry counts, IDs, and verdicts, never content, so traces can be shared.
   vacuously, hidden reasoning that used 8,343 tokens and returned nothing, "this
   year" answered with 2024 data, and `【S2】` citations the model kept using after
   being told the format. Each fix is a commit with a test.
-- **The agent compare gate is noisy at n = 6.** A change that could only make the
-  verifier more lenient still lowered the first-try pass rate, so the drop was
-  run-to-run variation. More questions, or repeated runs, come before trusting it.
+- **The agent compare gate is noisy at n = 6.** Two runs with the same prompt and
+  model passed 1 of 6 and 5 of 6 on the first try. More questions, or repeated
+  runs per question, come before it can gate anything.
 
 ## Where AI and human judgement split
 
