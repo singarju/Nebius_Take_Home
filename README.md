@@ -244,6 +244,35 @@ keys, so a trace can be shared without leaking content. Spans are written as JSO
 with the SDK's `ConsoleSpanExporter`. There is no OTLP exporter configured; sending to
 Jaeger, Langfuse, or Phoenix means adding one in `tracing.export_to_file`.
 
+## How I used AI
+
+- **What AI drafted:** the code and tests, the synthetic cases (one agent wrote the
+  wrong-meaning attacks, another labeled every case blind), and first drafts of these docs.
+- **What I decided:** the plan and scope, before any code. Every label in dispute, and
+  both live labels. When to keep the verifier strict and when to relax it. Which review
+  findings to act on.
+- **What I checked:** I ran the agent live with real keys, read the answers against
+  their sources, rewrote every case note to say what I checked ([39b467f], [c8b468c]),
+  and had a separate agent review the PR adversarially.
+- **What live runs caught**, each fixed in its own commit:
+  - An empty answer passed the verifier, because no sentences meant no failures ([cb44e02]).
+  - Nemotron's hidden reasoning used 8,343 output tokens and returned nothing ([4ae9458]).
+  - "This year" was answered with 2024 data, because the model didn't know the date ([4ae9458]).
+  - `【S1†L2】` citations. First I named the format in the repair prompt ([41c702c]).
+    When the agent eval showed that didn't work, I reversed the decision and the
+    verifier now reads them ([4ee1357]).
+- **What the adversarial review caught:** a gate that a reject-everything verifier
+  passed ([1b461eb]), and uncited text slipping through sentence splitting ([d9461c2]).
+
+[39b467f]: https://github.com/singarju/Nebius_Take_Home/commit/39b467f
+[c8b468c]: https://github.com/singarju/Nebius_Take_Home/commit/c8b468c
+[cb44e02]: https://github.com/singarju/Nebius_Take_Home/commit/cb44e02
+[4ae9458]: https://github.com/singarju/Nebius_Take_Home/commit/4ae9458
+[41c702c]: https://github.com/singarju/Nebius_Take_Home/commit/41c702c
+[4ee1357]: https://github.com/singarju/Nebius_Take_Home/commit/4ee1357
+[1b461eb]: https://github.com/singarju/Nebius_Take_Home/commit/1b461eb
+[d9461c2]: https://github.com/singarju/Nebius_Take_Home/commit/d9461c2
+
 ## Decisions and trade-offs
 
 Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
