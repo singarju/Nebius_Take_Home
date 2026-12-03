@@ -1,5 +1,17 @@
 # cited-agent: an evaluation loop for cited answers
 
+## Deliverables
+
+| Deliverable | Where |
+|---|---|
+| Code | This repository: the agent and both eval loops in [`src/cited_agent/`](src/cited_agent/), 93 offline tests in [`tests/`](tests/), CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Starter agent not included. |
+| Technical statement | [`TECHNICAL_STATEMENT.md`](TECHNICAL_STATEMENT.md): the problem, approach, findings and limits on one page. |
+| Build record | [`BUILD_RECORD.md`](BUILD_RECORD.md): how the two Claude Code sessions built this, where the human overrode the AI, and what live runs and reviews caught. The full session log is available on request. |
+| Change history | [PR #1](https://github.com/singarju/Nebius_Take_Home/pull/1) adds the evaluation loop, with adversarial and Greptile review threads. [PR #2](https://github.com/singarju/Nebius_Take_Home/pull/2) cleans up the code and docs. |
+| Decisions | [`docs/DECISIONS.md`](docs/DECISIONS.md): each choice, the option rejected, and choices reversed after new evidence. |
+
+Try it without API keys: `uv sync && uv run pytest && uv run cited-agent eval`.
+
 The starter agent gave no signal of answer quality. This project wraps a research agent in two evaluation loops:
 
 | Loop | Command | Measures | Runs |
@@ -240,6 +252,5 @@ evals/                    cases.jsonl (28 labeled), baseline.json, questions.txt
 tests/                    93 offline tests, fake model and fake Tavily
 docs/                     DECISIONS.md, sample_trace.jsonl, sample_report.txt
 TECHNICAL_STATEMENT.md
+BUILD_RECORD.md
 ```
-
-I share the build record, the full coding-agent session, separately.
