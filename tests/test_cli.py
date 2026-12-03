@@ -1,4 +1,5 @@
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -257,3 +258,11 @@ def test_terminal_escapes_in_web_text_are_not_printed(offline, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "\x1b" not in result.output
     assert "Report[2J]52;c;ZXZpbA== A" in result.output
+
+
+def test_otlp_without_the_extra_exits_with_a_hint(offline, monkeypatch):
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http.trace_exporter", None)
+    result = runner.invoke(app, ["ask", "q", "--otlp"])
+    assert result.exit_code == 1
+    assert "uv sync --extra otlp" in result.output

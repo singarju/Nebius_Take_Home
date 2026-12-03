@@ -86,9 +86,13 @@ An adversarial review showed a verifier which rejects everything had 0% false ac
 
 Truth needs labels. The agent eval's `--capture` feeds answers into the labeled set. The compare step proved noisy at 6 questions: two runs of one unchanged prompt passed 1/6 and 5/6 on the first try. So the compare step informs and does not gate. Run file names include the start time. Repeat runs are necessary, and a date-only name let one run overwrite another.
 
-### Agent search skips: reported, not fixed
+### Agent search skips: prompt rule added, not yet measured
 
-The agent eval found 2 of 6 answers with no search and invented citations. I chose to report the problem and make the fix the next change to measure with `--compare`. Rejected: a wider PR.
+The agent eval found 2 of 6 answers with no search and invented citations. The first PR reported the problem and left the fix for a later change. The system prompt now says to always search and never ask the user to clarify. No live run has measured the change. Rejected: a code guard which forces a search, because the prompt is the cheaper first test.
+
+### OTLP export is optional
+
+One `--otlp` flag sends spans to any OTLP/HTTP backend through the standard `OTEL_EXPORTER_OTLP_*` variables. The exporter package sits in an `otlp` extra so the default install stays small. Rejected: a vendor-specific SDK.
 
 ### 20 synthetic cases to start, split 12 regression and 8 held-out
 

@@ -14,12 +14,12 @@ I picked one problem: add an evaluation loop which measures trust in cited answe
 
 3. Agent eval: did a prompt or model change make the agent worse? The verifier eval replays saved answers and does not see such changes. The agent eval re-runs the live agent on 6 fixed questions. The eval records pass rates, repairs, empty answers, tokens and latency per prompt version and model, and compares the result to an earlier run.
 
-4. Trace every run. OpenTelemetry spans follow the GenAI semantic conventions. Spans carry counts, IDs and verdicts, never content, so you share traces safely.
+4. Trace every run. OpenTelemetry spans follow the GenAI semantic conventions. Spans carry counts, IDs and verdicts, never content, so you share traces safely. `--otlp` sends them to Jaeger, Langfuse or Phoenix.
 
 ## What the loops found
 
 - The verifier checks form, not meaning. The verifier caught the planted uncited, fake-source and changed-number errors. The verifier passed 7 of 10 wrong-meaning answers, 4 of them live. The zero false accepts for the other error types are close to circular, because those cases were written for those rules. An adversarial review found 7 more ways past the verifier. 3 are fixed. 4 are pinned as known-gap tests.
-- The agent skipped search. On 2 of 6 live questions, the agent answered without a search and cited sources which did not exist. The verifier caught both. The agent eval exposed the pattern.
+- The agent skipped search. On 2 of 6 live questions, the agent answered without a search and cited sources which did not exist. The verifier caught both. The agent eval exposed the pattern. The prompt now requires a search. No live run has measured the fix.
 - Live runs found failures the offline tests missed:
   - an empty answer which passed with no claims to check
   - hidden reasoning which used 8,343 tokens and returned nothing

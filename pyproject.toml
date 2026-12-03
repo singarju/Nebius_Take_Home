@@ -16,6 +16,9 @@ dependencies = [
     "typer>=0.29.3",
 ]
 
+[project.optional-dependencies]
+otlp = ["opentelemetry-exporter-otlp-proto-http>=1.45.3"]
+
 [project.scripts]
 cited-agent = "cited_agent.cli:app"
 

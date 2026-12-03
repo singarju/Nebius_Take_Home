@@ -14,7 +14,12 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResp
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+from opentelemetry.sdk.trace.export import (
+    BatchSpanProcessor,
+    ConsoleSpanExporter,
+    SimpleSpanProcessor,
+    SpanExporter,
+)
 
 if TYPE_CHECKING:
     from langchain_core.messages import AIMessage, ToolMessage
@@ -87,3 +92,21 @@ def export_to_file(path: Path) -> TextIO:
     )
     trace.set_tracer_provider(provider)
     return out
+
+
+def export_otlp(exporter: SpanExporter | None = None) -> TracerProvider:
+    """Send finished spans to an OTLP/HTTP endpoint such as Jaeger, Langfuse or Phoenix.
+
+    The endpoint and headers come from the standard OTEL_EXPORTER_OTLP_* variables.
+    Call shutdown() on the returned provider to flush spans before the process exits.
+    """
+    if exporter is None:
+        try:
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        except ImportError as err:
+            raise RuntimeError("OTLP export needs: uv sync --extra otlp") from err
+        exporter = OTLPSpanExporter()
+    provider = TracerProvider(resource=Resource.create({"service.name": "cited-agent"}))
+    provider.add_span_processor(BatchSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return provider

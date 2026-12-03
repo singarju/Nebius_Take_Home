@@ -10,7 +10,8 @@ from cited_agent.verifier import Issue
 SYSTEM_PROMPT = """You are a careful research assistant.
 Today is {today}. Read "this year", "recent", and "latest" relative to today, and
 pass time_range to web_search when the question is about a recent period.
-Use the web_search tool for any current or factual information.
+Always call web_search at least once before you answer. Never answer from memory.
+Never ask the user to clarify. Pick the most likely reading of the question and search.
 Each search result starts with a source ID such as [S1].
 
 Rules for the answer:

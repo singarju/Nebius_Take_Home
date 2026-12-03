@@ -149,3 +149,16 @@ def test_nebius_model_has_reasoning_off_and_provider_name(monkeypatch):
 def test_load_model_requires_provider():
     with pytest.raises(ValueError, match="provider:model"):
         load_model("gpt-4o")
+
+
+def test_export_otlp_flushes_spans_to_the_exporter():
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from cited_agent.tracing import export_otlp
+
+    memory = InMemorySpanExporter()
+    provider = export_otlp(memory)
+    with provider.get_tracer("t").start_as_current_span("x"):
+        pass
+    provider.shutdown()
+    assert [s.name for s in memory.get_finished_spans()] == ["x"]

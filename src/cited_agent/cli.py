@@ -113,6 +113,7 @@ def ask(
     ] = DEFAULT_MODEL,
     max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = DEFAULT_MAX_SEARCHES,
     trace: Annotated[Path | None, typer.Option(help="Append OpenTelemetry spans as JSON lines")] = None,
+    otlp: Annotated[bool, typer.Option(help="Send spans to OTEL_EXPORTER_OTLP_ENDPOINT")] = False,
     capture: Annotated[Path | None, typer.Option(help="Append this run as an unlabeled eval case")] = None,
     capture_set: Annotated[str, typer.Option(help="Eval set for --capture")] = CAPTURE_SET,
 ) -> None:
@@ -125,6 +126,15 @@ def ask(
         from cited_agent.tracing import export_to_file
 
         trace_file = export_to_file(trace)
+    otlp_provider = None
+    if otlp:
+        from cited_agent.tracing import export_otlp
+
+        try:
+            otlp_provider = export_otlp()
+        except RuntimeError as exc:
+            console.print(f"[bold red]{escape(str(exc))}[/bold red]")
+            raise typer.Exit(code=1) from None
     try:
         result = run(" ".join(question), load_model(model), TavilyClient(), max_searches=max_searches)
     except Exception as exc:
@@ -133,6 +143,8 @@ def ask(
     finally:
         if trace_file:
             trace_file.close()
+        if otlp_provider:
+            otlp_provider.shutdown()
 
     # Save before printing so a display error cannot lose a paid run.
     case_id = capture_case(result, capture, capture_set) if capture else None
