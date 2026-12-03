@@ -1,31 +1,38 @@
 # cited-agent: an evaluation loop for cited answers
 
 The starter agent had no way to tell a good answer from a bad one. This project adds
-an evaluation loop that measures whether the agent's cited answers can be trusted, and
-fails CI when a change makes them less trustworthy.
+two evaluation loops around a research agent that cites its sources:
+
+| Loop | Command | What it measures | Runs |
+|---|---|---|---|
+| **Verifier eval** | `cited-agent eval` | Does the citation check agree with human labels? | Offline, free, deterministic, gates CI |
+| **Agent eval** | `cited-agent agent-eval` | Does the live agent produce answers that pass the check, and at what cost, per prompt and model? | Live, needs keys, run by hand |
 
 ```
-capture ──► label ──► replay ──► report ──► gate
-live runs    human +    through    false accept /   CI exits 1 if the
-saved as     blind      the        false reject     regression false
-eval cases   agent      verifier   with 95% CIs     accept rate rises
+                 ┌──────────────── verifier eval (CI) ────────────────┐
+ask --capture ─► label ─► replay through verifier ─► report ─► gate on FA + FR
+      ▲          human +                              rates +
+      │          blind agent                          95% CIs
+      │
+agent-eval ─► fixed questions ─► live agent ─► pass rates, repairs, tokens, latency
+                                                  └─► --compare to an earlier run
 ```
 
-1. **Capture.** `ask --capture` saves a real run (question, sources, answer) as an unlabeled case.
-2. **Label.** A human labels each case, a second agent labels it blind, and the human signs off.
-3. **Replay.** `cited-agent eval` runs every saved answer through the citation verifier.
-   It makes no model calls, so it's free and deterministic.
-4. **Report.** False accept and false reject rates with 95% Wilson intervals, by error
-   type, set, and origin, with every misjudged case listed.
-5. **Gate.** CI fails if the regression set's false accept rate rises above the baseline.
+What the agent does: every sentence must cite a source ID (`[S1]`) the agent actually
+retrieved, and a deterministic verifier checks citations and numbers before the user
+sees the answer.
 
-What it evaluates: every sentence in an answer must cite a source ID (`[S1]`) the agent
-actually retrieved, and a deterministic verifier checks citations and numbers before the
-user sees the answer.
+What the loops found:
 
-What it found, on 22 labeled cases: the verifier caught every uncited sentence, invented
-source, and changed number, but passed **4 of 6** answers whose meaning was wrong. One
-of those came from a live run:
+- On 22 labeled cases, the verifier caught every planted uncited sentence, invented
+  source, and changed number, but passed **4 of 6** answers whose meaning was wrong.
+  An adversarial review then found more holes; three are fixed and four are pinned as
+  known-gap tests.
+- On 6 fixed live questions, the agent passed the check on 2 of 6 the first time it was
+  run. It answered 2 questions **without searching** and cited sources that did not
+  exist. The verifier caught both.
+
+One of the wrong-meaning answers came from a live run:
 
 ```
 $ uv run cited-agent ask "What changed in the AI search market this year?"
@@ -44,8 +51,7 @@ searches=1 repairs=1 tokens in/out=5187/644
 ```
 
 Every number in it is in the cited source. The answer is still wrong. The source
-says "by 2032–2034", not "by 2034", and the question asked about 2026. The
-[Evaluation](#evaluation) section has the method, the full results, and the limits.
+says "by 2032–2034", not "by 2034", and the question asked about 2026.
 
 ## Quick start
 
@@ -66,6 +72,7 @@ uv run cited-agent ask "..." --trace traces/run.jsonl      # OpenTelemetry spans
 uv run cited-agent ask "..." --capture evals/captured.jsonl # save the run as an unlabeled eval case
 uv run cited-agent ask "..." --model openai:gpt-4o           # needs: uv add langchain-openai
 uv run cited-agent eval                                      # verifier eval; exit 1 on regression
+uv run cited-agent agent-eval --compare evals/agent_runs/<earlier run>.json
 ```
 
 `ask` exits 0 when the citation check passes and 2 when it fails, so scripts can
@@ -84,7 +91,7 @@ answer with [S#] citations
    │
    ▼
 verifier (deterministic, no model)
-   │  every sentence cited?  every ID retrieved?  every number in the cited source?
+   │  every sentence cited?  every ID retrieved?  every number in a cited source?
    ├── pass ──► print answer, sources, "Passed"
    └── fail ──► one repair pass with the exact issues ──► verify again
                  └── still failing ──► print answer with each flagged sentence, exit 2
@@ -96,44 +103,22 @@ verifier (deterministic, no model)
 | `verifier.py` | Splits the answer into sentences. Flags `empty`, `uncited`, `fake_source`, and `number` issues. |
 | `tools.py` | Tavily as a LangChain tool: 20 s timeout, compact text output, optional `time_range`. |
 | `agent.py` | The bounded loop: search, answer, verify, one repair. Model chosen by `provider:model`. |
-| `prompts.py` | Every prompt, in one file. |
+| `prompts.py` | Every prompt, in one file, with a version hash. |
 | `tracing.py` | OpenTelemetry spans per the GenAI semantic conventions. |
-| `evals/` | Case schema and loader, scorer, Wilson intervals, report, regression gate. |
-| `cli.py` | `ask` and `eval`. |
+| `evals/cases.py`, `evals/report.py` | Verifier eval: case schema, scorer, Wilson intervals, report, gate. |
+| `evals/agent_eval.py` | Agent eval: per-question records, summary, regression check. |
+| `cli.py` | `ask`, `eval`, `agent-eval`. |
 
-## Tracing
+## Verifier eval
 
-Each run emits OpenTelemetry spans named and attributed per the
-[GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/):
-
-```
-invoke_agent cited_agent      4.25s  search_count=1 repair_passes=1 accepted=true tokens=5187/644
-├─ chat nvidia/Nemotron...    0.94s  tokens 414/85
-├─ execute_tool web_search    0.38s
-├─ chat nvidia/Nemotron...    1.29s  tokens 2237/231
-├─ verify_citations           0.00s  accepted=false issue_kinds=[uncited]
-├─ chat nvidia/Nemotron...    1.61s  tokens 2536/328
-└─ verify_citations           0.00s  accepted=true
-```
-
-That is [`docs/sample_trace.jsonl`](docs/sample_trace.jsonl), a real run. A developer
-can see the first answer failed the citation check, why, and what the repair cost.
-
-Spans carry counts, IDs, and verdicts. They never carry prompts, answers, queries, or
-keys, so a trace can be shared for debugging without leaking content. The file
-exporter is the standard SDK `ConsoleSpanExporter`, so swapping in an OTLP exporter
-for Jaeger, Langfuse, or Phoenix is a change to `tracing.export_to_file` only.
-
-## Evaluation
-
-The question the eval answers: when the verifier says "Passed", how often is the
-answer actually wrong? And how often does it reject a good answer?
+The question: when the verifier says "Passed", how often is the answer actually wrong?
+And how often does it reject a good answer?
 
 **Method.** Each case is one JSON line with a question, its sources, an answer, and a
 human label. `cited-agent eval` replays every case through the verifier. No model is
-called, so the eval is free, fast, and gives the same result every run. A false accept
-is an incorrect answer the verifier passed. A false reject is a correct answer it
-failed. Rates come with 95% Wilson intervals, which stay honest at small n.
+called, so it is free and gives the same result every run. A false accept is an
+incorrect answer the verifier passed. A false reject is a correct answer it failed.
+Rates come with 95% Wilson intervals, which stay honest at small n.
 
 **Data.** 22 cases in [`evals/cases.jsonl`](evals/cases.jsonl).
 
@@ -143,16 +128,21 @@ failed. Rates come with 95% Wilson intervals, which stay honest at small n.
 | Live | 0 | 2 | 2 |
 | Correct / incorrect | 6 / 6 | 4 / 6 | 10 / 12 |
 
-- Synthetic cases use invented sources, marked `[synthetic]` with `example.com` URLs.
-  Ten topics, one correct and one incorrect answer each. Number, fake-source, and
-  uncited errors were written by hand. The wrong-meaning errors were written by an
+- **Synthetic cases** use invented sources, marked `[synthetic]` with `example.com`
+  URLs: ten topics, one correct and one incorrect answer each. Number, fake-source,
+  and uncited errors were written by hand. Wrong-meaning errors were written by an
   adversarial agent told to keep every number and citation valid.
-- Live cases are real runs captured with `--capture`.
-- **Labels.** A second agent labeled every case blind: no IDs, notes, or verifier
-  output. It agreed with the author on all 22. A human read every case and signed off;
-  one borderline case (`velo-ok`) was decided by the human and the reason is in its notes.
-- **Sets.** Only the regression set gates. The held-out set is reported and never tuned
-  against. A test fails if a question appears in both sets.
+- **Live cases** are real runs captured with `--capture`. Both came from runs that
+  also drove fixes (the date and citation-format changes), so the
+  held-out set is not clean for live data.
+- **Labels.** A second agent labeled every case blind (no IDs, notes, or verifier
+  output). It agreed on all 22. That is weak evidence: the errors were planted, and
+  the labeler shares a model family with the author. The human decided the borderline
+  `velo-ok` case and the labels and error types of both live cases. The first sign-off
+  on the other cases was one pass over a summary table; after an adversarial review
+  flagged that, each case's notes were rewritten to record what was checked against
+  which source.
+- **Sets.** Only the regression set gates. A test fails if a question appears in both sets.
 
 **Results** (full output in [`docs/sample_report.txt`](docs/sample_report.txt)):
 
@@ -164,70 +154,137 @@ failed. Rates come with 95% Wilson intervals, which stay honest at small n.
 | **wrong_meaning** | **4 / 6** | **30–90%** |
 | False rejects (correct answers) | 1 / 10 | 2–40% |
 
-What this says:
+What this says, and does not say:
 
-- The verifier does what it claims: it caught every uncited sentence, invented
-  source, and changed number.
-- It does not check meaning. Swapped entities, reversed claims, and narrowed scope
-  pass. One of these was live: the model tied two unrelated facts together and
-  answered a 2026 question with 2024 data, with every number correct.
-- The two wrong-meaning cases it did reject were rejected for the wrong reason: one
-  had an uncited filler sentence, the other used `【S1†L2】` citations. The scorer
-  compares verdicts, not reasons, so the true wrong-meaning miss rate is likely higher
-  than 4 of 6.
-- The one false reject is a correct answer that opened with "Here is what the study
-  found." Strict per-sentence citation punishes filler.
-- With n = 2 per error type, "0 false accepts" still allows a true rate up to 66%.
-  This is a smoke check, not a claim of trust.
+- The 0/2 results for number, fake_source, and uncited are close to circular: those
+  cases were written to exercise exactly those rules. They show the rules run, not
+  that they are complete. The verifier still accepts a changed unit ("$38 million" for
+  38%), swapped figures, numbers in words, and a number that matches by coincidence.
+  Each is a test named `test_known_gap_*` in `tests/test_verifier.py`.
+- It does not check meaning. Swapped entities, reversed claims, and narrowed scope pass.
+- The two wrong-meaning cases it rejected were rejected for unrelated reasons (an
+  uncited filler sentence, and numbers rounded in the live answer). The scorer
+  compares verdicts, not reasons, so the real miss rate is likely higher than 4 of 6.
+- The one false reject opened with "Here is what the study found." Strict
+  per-sentence citation punishes filler.
+- With n = 2 per error type, this is a smoke check, not a claim of trust.
 
-**Gate.** `evals/baseline.json` stores the regression false accept rate (17%).
-`cited-agent eval` exits 1 if it rises. CI runs it on every push.
+**Gate.** `evals/baseline.json` stores the regression false accept and false reject
+rates (17% each). `cited-agent eval` exits 1 if either rises. Gating on false accepts
+alone would pass a verifier that rejects everything; a test checks that it fails.
+`--write-baseline` refuses to raise a rate unless `--force` is given. CI runs the gate
+on every push.
 
 **Adding live cases.** Run `ask --capture`. The case is saved with `label: null`, which
 the loader rejects. Set `label` and `error_type`, get a blind second label into
-`agent_label`, add the human decision as `human: ...` in `notes`, and append it to
-`evals/cases.jsonl`. A test fails if any case lacks the second label or the sign-off.
+`agent_label`, write what was checked in `notes` with a `human:` sign-off, and append
+it to `evals/cases.jsonl`. A test fails if any case lacks either.
+
+## Agent eval
+
+The verifier eval cannot notice a prompt or model change that makes the agent worse,
+because it replays saved answers. The agent eval re-runs the live agent on
+[`evals/questions.txt`](evals/questions.txt) (6 fixed questions) and saves a run file
+per prompt version and model in [`evals/agent_runs/`](evals/agent_runs/): pass rate on
+the first answer and after repair, empty answers, searches, tokens, and seconds.
+`--compare` exits 1 if a pass rate falls or empty answers rise. `--capture` saves the
+answers for labeling, which is how agent answers reach the verifier eval.
+
+It measures citation discipline, not truth: the verifier passes most wrong-meaning
+answers, so a passing answer can still be wrong.
+
+| Run | Prompt | Passed first try | Passed after repair | Mean searches | Mean tokens in/out |
+|---|---|---|---|---|---|
+| 1 | `3df3b9e0` | 2 / 6 | 2 / 6 | 0.67 | 3,452 / 282 |
+| 2 (`【S#】` accepted) | `1fa1f4ee` | 1 / 6 | 3 / 6 | 1.5 | 8,568 / 344 |
+
+What the runs showed:
+
+- **The agent skipped search.** In run 1 it answered 2 of 6 questions with no search
+  and cited `[S1]`, `[S2]` anyway; one answer asked the user to pick a time range
+  instead of searching. The verifier rejected both as `fake_source`. Not fixed yet;
+  it is the next agent change to measure with `--compare`.
+- **The model drifted to `【S2】` citations** in 3 of 3 affected live runs, even after
+  the repair prompt named the `[S1]` format. The verifier now reads `【S2】` and
+  `【S2†L3】` as `[S2]`. The final pass rate went from 2/6 to 3/6, but at n = 6 that
+  is within run-to-run variation (next point), so it does not show the change helped.
+- **The compare gate is noisy at n = 6.** Run 2 failed `--compare` because the
+  first-try pass rate fell from 2/6 to 1/6. The change could only make the verifier
+  accept more, so that drop is run-to-run variation in the live agent: one flipped
+  answer moves a rate by 17 points. Treat `--compare` as a prompt to look, not a
+  verdict, until each question runs several times.
+
+The agent eval is not in CI: it needs keys and is not deterministic.
+
+## Tracing
+
+Each run emits OpenTelemetry spans named and attributed per the
+[GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/),
+including `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`,
+and `gen_ai.usage.*`:
+
+```
+invoke_agent cited_agent      4.25s  search_count=1 repair_passes=1 accepted=true tokens=5187/644
+├─ chat nvidia/Nemotron...    0.94s  tokens 414/85
+├─ execute_tool web_search    0.38s
+├─ chat nvidia/Nemotron...    1.29s  tokens 2237/231
+├─ verify_citations           0.00s  accepted=false issue_kinds=[uncited]
+├─ chat nvidia/Nemotron...    1.61s  tokens 2536/328
+└─ verify_citations           0.00s  accepted=true
+```
+
+That is [`docs/sample_trace.jsonl`](docs/sample_trace.jsonl), a real run recorded
+before `gen_ai.provider.name` was added. A developer can see the first answer failed
+the citation check, why, and what the repair cost.
+
+Spans carry counts, IDs, and verdicts. They never carry prompts, answers, queries, or
+keys, so a trace can be shared without leaking content. Spans are written as JSON lines
+with the SDK's `ConsoleSpanExporter`. There is no OTLP exporter configured; sending to
+Jaeger, Langfuse, or Phoenix means adding one in `tracing.export_to_file`.
 
 ## Decisions and trade-offs
 
 Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
 
-- **Deterministic checks before any model judge.** They are free, reproducible, and
-  have no false accepts on the errors they target. An entailment or LLM-judge check
-  for meaning is the next step, and this eval is the harness to measure it with.
+- **Deterministic checks before any model judge.** They are free and reproducible. An
+  entailment or LLM-judge check for meaning is the next step, and the verifier eval is
+  the harness to measure it with.
 - **Cite IDs, not URLs.** A fake ID is detectable. A fake but plausible URL is not
   without fetching it.
-- **One repair pass, not a loop.** Live, it fixed the failed check in 2 of 3 runs.
-  The third kept an unsupported citation format, which the repair prompt now names
-  explicitly. A loop would cost tokens on a model that ignored the first correction.
+- **One repair pass, not a loop.** A loop costs tokens on a model that ignored a precise
+  correction once.
 - **Nemotron's hidden reasoning is off.** Live, it used 8,343 output tokens and
-  returned an empty answer. With it off, the same question took 644. The verifier and
-  repair pass do the checking instead.
-- **The eval replays saved answers.** It measures the verifier, not the agent. Agent
-  quality needs live runs; those feed the eval through `--capture`.
+  returned an empty answer. With it off, the same question took 644.
+- **Two evals, not one.** The verifier eval is cheap enough to gate every push. The
+  agent eval is the only one that sees prompt and model changes, but it is live and
+  noisy, so it informs rather than gates.
 
 ## Known gaps
 
-- The verifier misses wrong meaning when numbers and citations are valid. Measured above.
-- A number written differently from the source ("$16 billion" for "$16.28 billion",
-  "1.5 billion" for "1,500 million") is flagged. That is strict by design but costs
-  false rejects.
-- 22 cases, 20 synthetic. Agent-written attacks match errors an agent finds easy to
-  write, not the errors a live model makes. Both labelers are models from one family
-  plus one human, so their agreement is weak evidence.
-- Search results are truncated Tavily snippets. A claim can be true on the page but
-  absent from the snippet, which the verifier treats as unsupported.
-- Not tested offline: the real model loaders, the trace file exporter, and the CLI
-  paths for `--trace` and run failure. All need live keys. Coverage is otherwise 96%.
+- **Meaning is not checked.** Measured above.
+- **The number check is shallow.** It asks only whether each number appears in a cited
+  source. Pinned by `test_known_gap_*` tests. It is also strict the other way:
+  "$16 billion" for "$16.28 billion" is flagged.
+- **Sentence splitting is heuristic.** It handles common abbreviations and treats more
+  than three words after a sentence's last citation as uncited, but it is not a parser.
+- **The agent skips search on some questions.** Found by the agent eval, not yet fixed.
+- **Small, mostly synthetic data.** 22 verifier cases (20 synthetic) and 6 agent
+  questions. Agent-written attacks match errors an agent finds easy to write. The
+  live held-out cases came from runs that drove fixes.
+- **The agent compare gate is noisy at n = 6**, and the agent eval is not in CI.
+- **Search results are Tavily snippets.** A claim can be true on the page but absent
+  from the snippet, which the verifier treats as unsupported.
+- **Not tested offline:** the trace file exporter, `init_chat_model` providers, and
+  the CLI paths for `--trace` and run failure. Line coverage is 97%.
 
 ## Repository
 
 ```
-src/cited_agent/   agent, verifier, registry, tools, tracing, prompts, CLI
-src/cited_agent/evals/   case schema, scorer, report, gate
-evals/             cases.jsonl (22 labeled cases), baseline.json
-tests/             52 offline tests, fake model and fake Tavily
-docs/              DECISIONS.md, sample_trace.jsonl, sample_report.txt
+src/cited_agent/          agent, verifier, registry, tools, tracing, prompts, CLI
+src/cited_agent/evals/    verifier eval (cases, report, gate) and agent eval
+evals/                    cases.jsonl (22 labeled), baseline.json, questions.txt, agent_runs/
+tests/                    73 offline tests, fake model and fake Tavily
+docs/                     DECISIONS.md, sample_trace.jsonl, sample_report.txt
 TECHNICAL_STATEMENT.md
 ```
 

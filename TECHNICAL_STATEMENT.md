@@ -3,82 +3,78 @@
 ## The problem
 
 A research agent is only useful if people can act on its answers. The starter
-agent returned prose with "source URLs when available". To trust a sentence, a
-reader had to guess which link backed it, open the page, and search for the
-claim. Most readers will not do that, so they either trust the answer blindly or
-not at all. Both are bad for a product built on search.
+agent returned prose with "source URLs when available", and had no way to tell a
+good answer from a bad one. Neither could the people building it: there was no
+measure that would move when a prompt, model, or check changed.
 
-I picked one problem and stayed on it: **make cited answers checkable, and
-measure how far the check can be trusted.**
+I picked one problem and stayed on it: **add an evaluation loop that measures
+whether cited answers can be trusted, and that changes are measured against.**
 
 ## Approach
 
-**1. Make citations checkable by construction.** Every search result goes into
-a registry that assigns it a short ID (`S1`, `S2`). The model must end every
-sentence with the IDs it relied on. Because it cites IDs instead of URLs, an
-invented source is an unknown ID, which is trivial to detect.
+**1. Make answers checkable.** Every search result gets a short ID (`S1`, `S2`)
+from a registry, and the model must end each sentence with the IDs it relied on.
+A deterministic verifier checks that every sentence is cited, every cited ID was
+retrieved, and every number appears in a cited source. A failed answer gets one
+repair pass; if it still fails, the user sees each flagged sentence.
 
-**2. Verify before the user sees the answer.** A deterministic verifier, with no
-model involved, checks three things per sentence: it has a citation, every cited ID
-was retrieved, and every number in it appears in a cited source. If the check
-fails, the agent gets one repair pass with the exact issues. If it still fails,
-the user sees the answer with each failing sentence flagged, and the CLI exits 2.
-Deterministic checks go first because they are free, reproducible, and never
-accept the errors they target.
+**2. Verifier eval: does "Passed" mean anything?** 22 labeled answers are replayed
+through the verifier with no model calls. The report gives false accept and false
+reject rates with 95% Wilson intervals, by error type, set, and origin. CI fails if
+either regression rate rises. Gating both matters: a verifier that rejects
+everything has no false accepts, and an adversarial review showed the first
+version of the gate would have passed it.
 
-**3. Measure the verifier, not just the agent.** A verifier that says "Passed"
-is only useful if "Passed" means something. The eval replays 22 labeled answers
-through it and reports false accept and false reject rates, with 95% intervals,
-by error type, set, and origin. It calls no model, so it runs in CI in under a
-second. A gate fails the build if the regression set's false accept rate rises.
+**3. Agent eval: did a prompt or model change make the agent worse?** The
+verifier eval replays saved answers, so it cannot see that. The agent eval
+re-runs the live agent on 6 fixed questions and records pass rates, repairs,
+empty answers, tokens, and latency per prompt version and model, with a compare
+step against an earlier run.
 
-**4. Make every run debuggable.** OpenTelemetry spans follow the GenAI semantic
-conventions: one per model call, tool call, and verification, carrying token
-counts, search count, repair passes, and verdicts. Spans never carry content,
-so traces can be shared. Any OTel backend can read them.
+**4. Trace every run.** OpenTelemetry spans follow the GenAI semantic conventions
+and carry counts, IDs, and verdicts, never content, so traces can be shared.
 
-## What the numbers say
+## What the loops found
 
-The verifier caught every uncited sentence, invented source, and changed number
-in the set. It passed 4 of 6 answers that were wrong in meaning but had valid
-numbers and citations. One of those was a live answer that tied two unrelated
-facts together and answered a 2026 question with 2024 data. The two
-wrong-meaning answers it rejected were rejected for unrelated reasons, so the
-real miss rate is likely worse.
+- **The verifier checks form, not meaning.** It caught the planted uncited,
+  fake-source, and changed-number errors, but passed 4 of 6 wrong-meaning answers,
+  one of them live. Those 0/2 results are close to circular, since the cases were
+  written for those rules. An adversarial review found seven more ways past it:
+  three are fixed, four are pinned as known-gap tests.
+- **The agent skipped search.** On 2 of 6 live questions it answered without
+  searching and cited sources that did not exist. The verifier caught both; the
+  agent eval is what surfaced the pattern.
+- **Live failures the offline tests missed:** an empty answer that passed
+  vacuously, hidden reasoning that used 8,343 tokens and returned nothing, "this
+  year" answered with 2024 data, and `【S2】` citations the model kept using after
+  being told the format. Each fix is a commit with a test.
+- **The agent compare gate is noisy at n = 6.** A change that could only make the
+  verifier more lenient still lowered the first-try pass rate, so the drop was
+  run-to-run variation. More questions, or repeated runs, come before trusting it.
 
-That is the point of the eval. It turns "the verifier misses paraphrases" from a
-hunch into a number with an interval, and it is the harness for testing the next
-step: an entailment or LLM-judge check for meaning, which should cut wrong-meaning
-false accepts without raising false rejects. Twenty-two cases make this a smoke
-check, not proof of trust, and the README says so.
+## Where AI and human judgement split
 
-## What live runs found
-
-Running the agent with real keys found four defects the offline tests could not:
-
-- An empty answer passed the check, because no sentences meant no failures.
-- Nemotron's hidden reasoning used 8,343 output tokens and returned nothing.
-  Turning it off cut the same run to 644 output tokens.
-- Without today's date the model answered "this year" from its training data.
-- The model cited as `【S1†L2】` and kept that format through a repair pass.
-
-Each fix is its own commit, and all but the reasoning setting have an offline
-test. They are a good argument for keeping the
-`--capture` path: live failures are the ones worth adding to the eval.
+AI wrote most of the code and drafts, a separate agent wrote adversarial cases, a
+blind agent labeled them, and an adversarial agent reviewed the PR. The human
+decided scope, chose what to keep strict and what to relax, settled every
+disputed and live label, rewrote each case's notes to record what was checked,
+and chose which review findings to act on. The decisions log records each choice
+and the option rejected.
 
 ## Value
 
 - **For a user:** every sentence maps to a numbered source, and an answer that
-  fails the check is visibly marked, not silently trusted.
-- **For a developer:** a trace shows which step failed and what it cost, and
-  the eval shows whether a change to the verifier or prompt made trust better or
-  worse before it ships.
-- **For a team adopting Tavily:** the pattern of registry IDs, deterministic
-  checks, a measured verifier, and an OTel trace carries over to any retrieval
-  agent, whatever the model.
+  fails the check is visibly marked.
+- **For a developer:** a change to the verifier is gated in CI; a change to the
+  prompt or model is measured by the agent eval; a trace shows which step failed
+  and what it cost.
+- **For a team adopting Tavily:** the pattern of registry IDs, deterministic checks,
+  a measured verifier, a live agent eval, and OTel traces carries over to any
+  retrieval agent.
 
-## Deliberately left out
+## Limits
 
-An LLM judge, a UI, caching, extra integrations, and multi-agent planning. Each
-would add surface without answering the one question this project asks: can a
-user trust a cited answer, and how do we know?
+22 verifier cases (20 synthetic) and 6 agent questions make these smoke checks,
+not proof of trust. Meaning is not checked; an entailment or LLM-judge step is
+next, and the verifier eval is the harness to measure it. Deliberately left out:
+a UI, caching, extra integrations, and multi-agent planning.

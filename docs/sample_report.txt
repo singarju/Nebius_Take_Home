@@ -29,4 +29,5 @@ Misjudged cases (5)
   tamsin-bad [held_out, wrong_meaning] false_accept: verifier found no issue
   live-70c15d8d [held_out, wrong_meaning] false_accept: verifier found no issue
 
-Gate passed: regression false accept 17% vs baseline 17%
+Gate passed: regression false accept 17%, false reject 17% vs baseline false 
+accept 17%, false reject 17%

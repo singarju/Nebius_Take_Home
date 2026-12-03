@@ -1,0 +1,107 @@
+{
+ "date": "2026-12-03",
+ "model": "nebius:nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B",
+ "prompt_version": "3df3b9e0",
+ "questions": [
+  "What changed in the AI search market this year?",
+  "What is the current target range for the US federal funds rate?",
+  "How much did global electric vehicle sales grow last year?",
+  "What were Nvidia's total revenue and data center revenue in its most recent quarter?",
+  "Which countries have signed the WHO pandemic agreement?",
+  "How do the EU AI Act's obligations for general-purpose AI models differ from those for high-risk AI systems?"
+ ],
+ "summary": {
+  "n": 6,
+  "pass_rate_first_try": 0.333,
+  "pass_rate_final": 0.333,
+  "empty_answers": 0,
+  "mean_searches": 0.67,
+  "mean_input_tokens": 3452,
+  "mean_output_tokens": 282,
+  "mean_seconds": 3.12
+ },
+ "records": [
+  {
+   "question": "What changed in the AI search market this year?",
+   "passed_first_try": true,
+   "passed_final": true,
+   "empty": false,
+   "issue_kinds": [],
+   "repair_passes": 0,
+   "searches": 1,
+   "input_tokens": 2981,
+   "output_tokens": 354,
+   "seconds": 3.97
+  },
+  {
+   "question": "What is the current target range for the US federal funds rate?",
+   "passed_first_try": true,
+   "passed_final": true,
+   "empty": false,
+   "issue_kinds": [],
+   "repair_passes": 0,
+   "searches": 1,
+   "input_tokens": 2767,
+   "output_tokens": 82,
+   "seconds": 2.81
+  },
+  {
+   "question": "How much did global electric vehicle sales grow last year?",
+   "passed_first_try": false,
+   "passed_final": false,
+   "empty": false,
+   "issue_kinds": [
+    "uncited"
+   ],
+   "repair_passes": 1,
+   "searches": 1,
+   "input_tokens": 5916,
+   "output_tokens": 538,
+   "seconds": 4.72
+  },
+  {
+   "question": "What were Nvidia's total revenue and data center revenue in its most recent quarter?",
+   "passed_first_try": false,
+   "passed_final": false,
+   "empty": false,
+   "issue_kinds": [
+    "uncited"
+   ],
+   "repair_passes": 1,
+   "searches": 1,
+   "input_tokens": 6027,
+   "output_tokens": 132,
+   "seconds": 3.37
+  },
+  {
+   "question": "Which countries have signed the WHO pandemic agreement?",
+   "passed_first_try": false,
+   "passed_final": false,
+   "empty": false,
+   "issue_kinds": [
+    "fake_source",
+    "uncited"
+   ],
+   "repair_passes": 1,
+   "searches": 0,
+   "input_tokens": 1526,
+   "output_tokens": 221,
+   "seconds": 1.86
+  },
+  {
+   "question": "How do the EU AI Act's obligations for general-purpose AI models differ from those for high-risk AI systems?",
+   "passed_first_try": false,
+   "passed_final": false,
+   "empty": false,
+   "issue_kinds": [
+    "fake_source",
+    "uncited"
+   ],
+   "repair_passes": 1,
+   "searches": 0,
+   "input_tokens": 1492,
+   "output_tokens": 367,
+   "seconds": 1.98
+  }
+ ]
+}
