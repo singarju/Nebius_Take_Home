@@ -4,20 +4,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ToolCallLimitMiddleware, ToolRetryMiddleware
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from cited_agent.prompts import repair_prompt, system_prompt
 from cited_agent.registry import Source, SourceRegistry
-from cited_agent.tools import SearchClient, make_search_tool
+from cited_agent.tools import SEARCH_TOOL_NAME, SearchClient, make_search_tool
 from cited_agent.tracing import TracingMiddleware, model_name, provider_name, tracer
 from cited_agent.verifier import Verdict, verify
 
+if TYPE_CHECKING:
+    from langgraph.graph.state import CompiledStateGraph
+
 DEFAULT_MODEL = "nebius:nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B"
+DEFAULT_MAX_SEARCHES = 4
+SEARCH_RETRIES = 2
+SEARCH_RETRY_DELAY_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -47,7 +54,7 @@ def load_model(spec: str) -> BaseChatModel:
     return init_chat_model(name, model_provider=provider)
 
 
-def answer_text(message) -> str:
+def answer_text(message: BaseMessage) -> str:
     content = message.content
     if isinstance(content, str):
         return content
@@ -58,7 +65,7 @@ def run(
     question: str,
     model: BaseChatModel,
     search_client: SearchClient,
-    max_searches: int = 4,
+    max_searches: int = DEFAULT_MAX_SEARCHES,
     max_repairs: int = 1,
     today: date | None = None,
 ) -> RunResult:
@@ -66,16 +73,7 @@ def run(
     max_searches searches per pass and max_repairs repair passes."""
     registry = SourceRegistry()
     tracing = TracingMiddleware()
-    agent = create_agent(
-        model=model,
-        tools=[make_search_tool(search_client, registry)],
-        system_prompt=system_prompt(today or date.today()),
-        middleware=[
-            tracing,
-            ToolRetryMiddleware(max_retries=2, initial_delay=1.0),
-            ToolCallLimitMiddleware(tool_name="web_search", run_limit=max_searches),
-        ],
-    )
+    agent = _build_agent(model, search_client, registry, tracing, max_searches, today or date.today())
 
     with tracer.start_as_current_span("invoke_agent cited_agent") as span:
         span.set_attribute("gen_ai.operation.name", "invoke_agent")
@@ -83,17 +81,12 @@ def run(
         span.set_attribute("gen_ai.request.model", model_name(model))
         span.set_attribute("gen_ai.provider.name", provider_name(model))
 
-        messages = agent.invoke({"messages": [HumanMessage(question)]})["messages"]
-        answer = answer_text(messages[-1])
-        verdict = _verify(answer, registry)
+        messages, answer, verdict = _answer_and_verify(agent, [HumanMessage(question)], registry)
         repair_passes = 0
         while not verdict.accepted and repair_passes < max_repairs:
             repair_passes += 1
-            messages = agent.invoke({"messages": [*messages, HumanMessage(repair_prompt(verdict.issues))]})[
-                "messages"
-            ]
-            answer = answer_text(messages[-1])
-            verdict = _verify(answer, registry)
+            repair_request = HumanMessage(repair_prompt(verdict.issues))
+            messages, answer, verdict = _answer_and_verify(agent, [*messages, repair_request], registry)
 
         span.set_attribute("cited_agent.search_count", tracing.tool_calls)
         span.set_attribute("cited_agent.repair_passes", repair_passes)
@@ -111,6 +104,35 @@ def run(
         input_tokens=tracing.input_tokens,
         output_tokens=tracing.output_tokens,
     )
+
+
+def _build_agent(
+    model: BaseChatModel,
+    search_client: SearchClient,
+    registry: SourceRegistry,
+    tracing: TracingMiddleware,
+    max_searches: int,
+    today: date,
+) -> CompiledStateGraph:
+    return create_agent(
+        model=model,
+        tools=[make_search_tool(search_client, registry)],
+        system_prompt=system_prompt(today),
+        middleware=[
+            tracing,
+            ToolRetryMiddleware(max_retries=SEARCH_RETRIES, initial_delay=SEARCH_RETRY_DELAY_SECONDS),
+            ToolCallLimitMiddleware(tool_name=SEARCH_TOOL_NAME, run_limit=max_searches),
+        ],
+    )
+
+
+def _answer_and_verify(
+    agent: CompiledStateGraph, messages: list[BaseMessage], registry: SourceRegistry
+) -> tuple[list[BaseMessage], str, Verdict]:
+    """Run the agent on the conversation so far, then check its final answer."""
+    messages = agent.invoke({"messages": messages})["messages"]
+    answer = answer_text(messages[-1])
+    return messages, answer, _verify(answer, registry)
 
 
 def _verify(answer: str, registry: SourceRegistry) -> Verdict:

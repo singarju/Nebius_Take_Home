@@ -6,14 +6,19 @@ trace can be shared for debugging without leaking content.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ToolCallRequest
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+
+if TYPE_CHECKING:
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langgraph.types import Command
 
 tracer = trace.get_tracer("cited_agent")
 
@@ -36,7 +41,9 @@ class TracingMiddleware(AgentMiddleware):
         self.output_tokens = 0
         self.tool_calls = 0
 
-    def wrap_model_call(self, request, handler):
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse | AIMessage:
         name = model_name(request.model)
         with tracer.start_as_current_span(f"chat {name}") as span:
             span.set_attribute("gen_ai.operation.name", "chat")
@@ -53,7 +60,9 @@ class TracingMiddleware(AgentMiddleware):
             self.output_tokens += output_tokens
             return response
 
-    def wrap_tool_call(self, request, handler):
+    def wrap_tool_call(
+        self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], ToolMessage | Command]
+    ) -> ToolMessage | Command:
         name = request.tool_call["name"]
         with tracer.start_as_current_span(f"execute_tool {name}") as span:
             span.set_attribute("gen_ai.operation.name", "execute_tool")

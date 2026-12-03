@@ -9,14 +9,14 @@ import uuid
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from dotenv import load_dotenv
 from rich.console import Console
 from rich.markup import escape
 
-from cited_agent.agent import DEFAULT_MODEL, RunResult, load_model, run
+from cited_agent.agent import DEFAULT_MAX_SEARCHES, DEFAULT_MODEL, RunResult, load_model, run
 from cited_agent.evals.agent_eval import AgentRecord, regressions, summarize, timed
 from cited_agent.evals.cases import load_cases
 from cited_agent.evals.report import build_report, gate_failures, regression_rates, render, score
@@ -38,6 +38,10 @@ DEFAULT_CASES = Path("evals/cases.jsonl")
 DEFAULT_BASELINE = Path("evals/baseline.json")
 DEFAULT_QUESTIONS = Path("evals/questions.txt")
 DEFAULT_RUNS = Path("evals/agent_runs")
+# Captured answers go to held-out: a fresh live answer has not been tuned against.
+CAPTURE_SET = "held_out"
+# `ask` exits 2 when the answer fails the citation check, so scripts can tell it from a crash (1).
+EXIT_UNVERIFIED = 2
 
 
 def require_env(name: str, where: str) -> None:
@@ -53,7 +57,7 @@ def require_keys(model: str) -> None:
         require_env("NEBIUS_API_KEY", "https://tokenfactory.nebius.com")
 
 
-def shown(text: str, keep_newlines: bool = False) -> str:
+def terminal_safe(text: str, keep_newlines: bool = False) -> str:
     """Untrusted web or model text, safe to print: no Rich markup, and no control
     characters, since an ESC sequence could rewrite the screen (a fake "Passed")."""
     kept = "".join(ch for ch in text if ch.isprintable() or (keep_newlines and ch == "\n") or ch == "\t")
@@ -62,17 +66,19 @@ def shown(text: str, keep_newlines: bool = False) -> str:
 
 def print_result(result: RunResult) -> None:
     console.rule("Answer")
-    console.print(shown(result.answer, keep_newlines=True))
+    console.print(terminal_safe(result.answer, keep_newlines=True))
     console.rule("Sources")
     for source in result.sources:
-        console.print(f"[bold]\\[{source.id}][/bold] {shown(source.title)}\n      {shown(source.url)}")
+        console.print(
+            f"[bold]\\[{source.id}][/bold] {terminal_safe(source.title)}\n      {terminal_safe(source.url)}"
+        )
     console.rule("Citation check")
     if result.verdict.accepted:
         console.print("[green]Passed:[/green] every sentence cites a retrieved source and its numbers match.")
     else:
         console.print("[bold red]Failed. Treat the flagged sentences as unverified:[/bold red]")
         for issue in result.verdict.issues:
-            console.print(f"  \\[{issue.kind}] {shown(issue.detail)}: {shown(issue.claim)}")
+            console.print(f"  \\[{issue.kind}] {terminal_safe(issue.detail)}: {terminal_safe(issue.claim)}")
     console.print(
         f"[dim]searches={result.search_count} repairs={result.repair_passes} "
         f"tokens in/out={result.input_tokens}/{result.output_tokens}[/dim]"
@@ -105,10 +111,10 @@ def ask(
     model: Annotated[
         str, typer.Option(help="provider:model, e.g. nebius:... or openai:gpt-4o")
     ] = DEFAULT_MODEL,
-    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = 4,
+    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = DEFAULT_MAX_SEARCHES,
     trace: Annotated[Path | None, typer.Option(help="Append OpenTelemetry spans as JSON lines")] = None,
     capture: Annotated[Path | None, typer.Option(help="Append this run as an unlabeled eval case")] = None,
-    capture_set: Annotated[str, typer.Option(help="Eval set for --capture")] = "held_out",
+    capture_set: Annotated[str, typer.Option(help="Eval set for --capture")] = CAPTURE_SET,
 ) -> None:
     """Research a question and print an answer with checked citations."""
     require_keys(model)
@@ -134,7 +140,7 @@ def ask(
     if case_id:
         console.print(f"Captured case {case_id} in {capture}")
     if not result.verdict.accepted:
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=EXIT_UNVERIFIED)
 
 
 @app.command("eval")
@@ -184,7 +190,7 @@ def _rates_text(rates: dict[str, float]) -> str:
 def agent_eval_command(
     questions: Annotated[Path, typer.Option(help="Fixed questions, one per line")] = DEFAULT_QUESTIONS,
     model: Annotated[str, typer.Option(help="provider:model")] = DEFAULT_MODEL,
-    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = 4,
+    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = DEFAULT_MAX_SEARCHES,
     out_dir: Annotated[Path, typer.Option(help="Where to save the run")] = DEFAULT_RUNS,
     compare: Annotated[Path | None, typer.Option(help="Earlier run to compare against")] = None,
     capture: Annotated[Path | None, typer.Option(help="Append every answer as an unlabeled case")] = None,
@@ -194,43 +200,21 @@ def agent_eval_command(
     from tavily import TavilyClient
 
     question_list = [q.strip() for q in questions.read_text(encoding="utf-8").splitlines() if q.strip()]
-    previous = json.loads(compare.read_text(encoding="utf-8")) if compare else None
-    if previous and previous["questions"] != question_list:
-        console.print("[bold red]Cannot compare:[/bold red] the runs used different questions.")
-        raise typer.Exit(code=1)
-
-    if previous and not previous.get("complete", True):
-        console.print("[bold red]Cannot compare:[/bold red] that run stopped before every question ran.")
-        raise typer.Exit(code=1)
+    previous = _load_comparable_run(compare, question_list) if compare else None
 
     started = datetime.now()
-    version = prompt_version()
+    run_info = {
+        "date": started.date().isoformat(),
+        "started": started.isoformat(timespec="seconds"),
+        "model": model,
+        "prompt_version": prompt_version(),
+        "questions": question_list,
+    }
     out_dir.mkdir(parents=True, exist_ok=True)
     # The time is in the name because repeat runs of one prompt and model are the
     # point: a date-only name made the second run overwrite the first.
     model_slug = model.replace(":", "_").replace("/", "_")
-    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{version}.json"
-
-    def save(records: list[AgentRecord], complete: bool) -> dict:
-        summary = summarize(records)
-        out.write_text(
-            json.dumps(
-                {
-                    "date": started.date().isoformat(),
-                    "started": started.isoformat(timespec="seconds"),
-                    "model": model,
-                    "prompt_version": version,
-                    "questions": question_list,
-                    "complete": complete,
-                    "summary": summary,
-                    "records": [asdict(r) for r in records],
-                },
-                indent=1,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        return summary
+    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{run_info['prompt_version']}.json"
 
     # Saved after every question, so a failed request does not throw away the paid
     # runs before it. The file says complete only once every question has run.
@@ -239,20 +223,46 @@ def agent_eval_command(
         result, seconds = timed(run, question, load_model(model), TavilyClient(), max_searches=max_searches)
         record = AgentRecord.from_result(result, seconds)
         records.append(record)
-        save(records, complete=False)
+        _write_run(out, run_info, records, complete=False)
         if capture:
-            capture_case(result, capture, "held_out")
+            capture_case(result, capture, CAPTURE_SET)
         status = "pass" if record.passed_final else "FAIL " + ",".join(record.issue_kinds)
         console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
-    summary = save(records, complete=True)
+    summary = _write_run(out, run_info, records, complete=True)
 
-    console.print(f"\nmodel={model} prompt={version} saved to {out}")
+    console.print(f"\nmodel={model} prompt={run_info['prompt_version']} saved to {out}")
+    _print_summary(summary, previous)
+
+
+def _load_comparable_run(path: Path, question_list: list[str]) -> dict[str, Any]:
+    """Read an earlier run for --compare, or exit if comparing with it would mislead."""
+    previous = json.loads(path.read_text(encoding="utf-8"))
+    if previous["questions"] != question_list:
+        console.print("[bold red]Cannot compare:[/bold red] the runs used different questions.")
+        raise typer.Exit(code=1)
+    if not previous.get("complete", True):
+        console.print("[bold red]Cannot compare:[/bold red] that run stopped before every question ran.")
+        raise typer.Exit(code=1)
+    return previous
+
+
+def _write_run(
+    out: Path, run_info: dict[str, Any], records: list[AgentRecord], complete: bool
+) -> dict[str, float]:
+    summary = summarize(records)
+    document = {**run_info, "complete": complete, "summary": summary, "records": [asdict(r) for r in records]}
+    out.write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
+    return summary
+
+
+def _print_summary(summary: dict[str, float], previous: dict[str, Any] | None) -> None:
+    """Print the run's summary; with an earlier run, show its values and exit 1 if worse."""
     for name, value in summary.items():
         before = f"  (was {previous['summary'][name]})" if previous else ""
         console.print(f"  {name:<20} {value}{before}")
     if previous:
-        found = regressions(summary, previous["summary"])
-        if found:
-            console.print("[bold red]Worse than the compared run:[/bold red] " + "; ".join(found))
+        worse = regressions(summary, previous["summary"])
+        if worse:
+            console.print("[bold red]Worse than the compared run:[/bold red] " + "; ".join(worse))
             raise typer.Exit(code=1)
         console.print("No regression against the compared run.")
