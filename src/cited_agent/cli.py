@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from rich.console import Console
 from rich.markup import escape
 
-from cited_agent.agent import DEFAULT_MODEL, RunResult, load_model, run
+from cited_agent.agent import DEFAULT_MAX_SEARCHES, DEFAULT_MODEL, RunResult, load_model, run
 from cited_agent.evals.agent_eval import AgentRecord, regressions, summarize, timed
 from cited_agent.evals.cases import load_cases
 from cited_agent.evals.report import build_report, gate_failures, regression_rates, render, score
@@ -38,6 +38,10 @@ DEFAULT_CASES = Path("evals/cases.jsonl")
 DEFAULT_BASELINE = Path("evals/baseline.json")
 DEFAULT_QUESTIONS = Path("evals/questions.txt")
 DEFAULT_RUNS = Path("evals/agent_runs")
+# Captured answers go to held-out: a fresh live answer has not been tuned against.
+CAPTURE_SET = "held_out"
+# `ask` exits 2 when the answer fails the citation check, so scripts can tell it from a crash (1).
+EXIT_UNVERIFIED = 2
 
 
 def require_env(name: str, where: str) -> None:
@@ -105,10 +109,10 @@ def ask(
     model: Annotated[
         str, typer.Option(help="provider:model, e.g. nebius:... or openai:gpt-4o")
     ] = DEFAULT_MODEL,
-    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = 4,
+    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = DEFAULT_MAX_SEARCHES,
     trace: Annotated[Path | None, typer.Option(help="Append OpenTelemetry spans as JSON lines")] = None,
     capture: Annotated[Path | None, typer.Option(help="Append this run as an unlabeled eval case")] = None,
-    capture_set: Annotated[str, typer.Option(help="Eval set for --capture")] = "held_out",
+    capture_set: Annotated[str, typer.Option(help="Eval set for --capture")] = CAPTURE_SET,
 ) -> None:
     """Research a question and print an answer with checked citations."""
     require_keys(model)
@@ -134,7 +138,7 @@ def ask(
     if case_id:
         console.print(f"Captured case {case_id} in {capture}")
     if not result.verdict.accepted:
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=EXIT_UNVERIFIED)
 
 
 @app.command("eval")
@@ -184,7 +188,7 @@ def _rates_text(rates: dict[str, float]) -> str:
 def agent_eval_command(
     questions: Annotated[Path, typer.Option(help="Fixed questions, one per line")] = DEFAULT_QUESTIONS,
     model: Annotated[str, typer.Option(help="provider:model")] = DEFAULT_MODEL,
-    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = 4,
+    max_searches: Annotated[int, typer.Option(min=1, help="Search budget per pass")] = DEFAULT_MAX_SEARCHES,
     out_dir: Annotated[Path, typer.Option(help="Where to save the run")] = DEFAULT_RUNS,
     compare: Annotated[Path | None, typer.Option(help="Earlier run to compare against")] = None,
     capture: Annotated[Path | None, typer.Option(help="Append every answer as an unlabeled case")] = None,
@@ -241,7 +245,7 @@ def agent_eval_command(
         records.append(record)
         save(records, complete=False)
         if capture:
-            capture_case(result, capture, "held_out")
+            capture_case(result, capture, CAPTURE_SET)
         status = "pass" if record.passed_final else "FAIL " + ",".join(record.issue_kinds)
         console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
     summary = save(records, complete=True)

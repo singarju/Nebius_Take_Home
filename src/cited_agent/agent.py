@@ -13,11 +13,14 @@ from langchain_core.messages import BaseMessage, HumanMessage
 
 from cited_agent.prompts import repair_prompt, system_prompt
 from cited_agent.registry import Source, SourceRegistry
-from cited_agent.tools import SearchClient, make_search_tool
+from cited_agent.tools import SEARCH_TOOL_NAME, SearchClient, make_search_tool
 from cited_agent.tracing import TracingMiddleware, model_name, provider_name, tracer
 from cited_agent.verifier import Verdict, verify
 
 DEFAULT_MODEL = "nebius:nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B"
+DEFAULT_MAX_SEARCHES = 4
+SEARCH_RETRIES = 2
+SEARCH_RETRY_DELAY_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,7 @@ def run(
     question: str,
     model: BaseChatModel,
     search_client: SearchClient,
-    max_searches: int = 4,
+    max_searches: int = DEFAULT_MAX_SEARCHES,
     max_repairs: int = 1,
     today: date | None = None,
 ) -> RunResult:
@@ -72,8 +75,8 @@ def run(
         system_prompt=system_prompt(today or date.today()),
         middleware=[
             tracing,
-            ToolRetryMiddleware(max_retries=2, initial_delay=1.0),
-            ToolCallLimitMiddleware(tool_name="web_search", run_limit=max_searches),
+            ToolRetryMiddleware(max_retries=SEARCH_RETRIES, initial_delay=SEARCH_RETRY_DELAY_SECONDS),
+            ToolCallLimitMiddleware(tool_name=SEARCH_TOOL_NAME, run_limit=max_searches),
         ],
     )
 

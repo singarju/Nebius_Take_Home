@@ -9,6 +9,8 @@ from langchain_core.tools import BaseTool, tool
 from cited_agent.registry import SourceRegistry
 
 SEARCH_TIMEOUT_SECONDS = 20
+# The agent's search budget counts calls by this name, so it must match the tool.
+SEARCH_TOOL_NAME = "web_search"
 TimeRange = Literal["day", "week", "month", "year"]
 
 
@@ -17,7 +19,7 @@ class SearchClient(Protocol):
 
 
 def make_search_tool(client: SearchClient, registry: SourceRegistry, max_results: int = 5) -> BaseTool:
-    @tool
+    @tool(SEARCH_TOOL_NAME)
     def web_search(query: str, time_range: TimeRange | None = None) -> str:
         """Search the web. Returns results, each starting with a source ID to cite.
 
