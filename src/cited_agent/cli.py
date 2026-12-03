@@ -9,7 +9,7 @@ import uuid
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from dotenv import load_dotenv
@@ -198,43 +198,21 @@ def agent_eval_command(
     from tavily import TavilyClient
 
     question_list = [q.strip() for q in questions.read_text(encoding="utf-8").splitlines() if q.strip()]
-    previous = json.loads(compare.read_text(encoding="utf-8")) if compare else None
-    if previous and previous["questions"] != question_list:
-        console.print("[bold red]Cannot compare:[/bold red] the runs used different questions.")
-        raise typer.Exit(code=1)
-
-    if previous and not previous.get("complete", True):
-        console.print("[bold red]Cannot compare:[/bold red] that run stopped before every question ran.")
-        raise typer.Exit(code=1)
+    previous = _load_comparable_run(compare, question_list) if compare else None
 
     started = datetime.now()
-    version = prompt_version()
+    run_info = {
+        "date": started.date().isoformat(),
+        "started": started.isoformat(timespec="seconds"),
+        "model": model,
+        "prompt_version": prompt_version(),
+        "questions": question_list,
+    }
     out_dir.mkdir(parents=True, exist_ok=True)
     # The time is in the name because repeat runs of one prompt and model are the
     # point: a date-only name made the second run overwrite the first.
     model_slug = model.replace(":", "_").replace("/", "_")
-    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{version}.json"
-
-    def save(records: list[AgentRecord], complete: bool) -> dict:
-        summary = summarize(records)
-        out.write_text(
-            json.dumps(
-                {
-                    "date": started.date().isoformat(),
-                    "started": started.isoformat(timespec="seconds"),
-                    "model": model,
-                    "prompt_version": version,
-                    "questions": question_list,
-                    "complete": complete,
-                    "summary": summary,
-                    "records": [asdict(r) for r in records],
-                },
-                indent=1,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        return summary
+    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{run_info['prompt_version']}.json"
 
     # Saved after every question, so a failed request does not throw away the paid
     # runs before it. The file says complete only once every question has run.
@@ -243,20 +221,46 @@ def agent_eval_command(
         result, seconds = timed(run, question, load_model(model), TavilyClient(), max_searches=max_searches)
         record = AgentRecord.from_result(result, seconds)
         records.append(record)
-        save(records, complete=False)
+        _write_run(out, run_info, records, complete=False)
         if capture:
             capture_case(result, capture, CAPTURE_SET)
         status = "pass" if record.passed_final else "FAIL " + ",".join(record.issue_kinds)
         console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
-    summary = save(records, complete=True)
+    summary = _write_run(out, run_info, records, complete=True)
 
-    console.print(f"\nmodel={model} prompt={version} saved to {out}")
+    console.print(f"\nmodel={model} prompt={run_info['prompt_version']} saved to {out}")
+    _print_summary(summary, previous)
+
+
+def _load_comparable_run(path: Path, question_list: list[str]) -> dict[str, Any]:
+    """Read an earlier run for --compare, or exit if comparing with it would mislead."""
+    previous = json.loads(path.read_text(encoding="utf-8"))
+    if previous["questions"] != question_list:
+        console.print("[bold red]Cannot compare:[/bold red] the runs used different questions.")
+        raise typer.Exit(code=1)
+    if not previous.get("complete", True):
+        console.print("[bold red]Cannot compare:[/bold red] that run stopped before every question ran.")
+        raise typer.Exit(code=1)
+    return previous
+
+
+def _write_run(
+    out: Path, run_info: dict[str, Any], records: list[AgentRecord], complete: bool
+) -> dict[str, float]:
+    summary = summarize(records)
+    document = {**run_info, "complete": complete, "summary": summary, "records": [asdict(r) for r in records]}
+    out.write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
+    return summary
+
+
+def _print_summary(summary: dict[str, float], previous: dict[str, Any] | None) -> None:
+    """Print the run's summary; with an earlier run, show its values and exit 1 if worse."""
     for name, value in summary.items():
         before = f"  (was {previous['summary'][name]})" if previous else ""
         console.print(f"  {name:<20} {value}{before}")
     if previous:
-        found = regressions(summary, previous["summary"])
-        if found:
-            console.print("[bold red]Worse than the compared run:[/bold red] " + "; ".join(found))
+        worse = regressions(summary, previous["summary"])
+        if worse:
+            console.print("[bold red]Worse than the compared run:[/bold red] " + "; ".join(worse))
             raise typer.Exit(code=1)
         console.print("No regression against the compared run.")
