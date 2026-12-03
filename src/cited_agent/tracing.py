@@ -11,6 +11,7 @@ from typing import Any, TextIO
 
 from langchain.agents.middleware import AgentMiddleware
 from opentelemetry import trace
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 
@@ -62,7 +63,7 @@ class TracingMiddleware(AgentMiddleware):
 def export_to_file(path: Path) -> TextIO:
     """Write finished spans as JSON lines. Returns the file so the caller can close it."""
     out = path.open("a", encoding="utf-8")
-    provider = TracerProvider()
+    provider = TracerProvider(resource=Resource.create({"service.name": "cited-agent"}))
     provider.add_span_processor(
         SimpleSpanProcessor(
             ConsoleSpanExporter(out=out, formatter=lambda span: span.to_json(indent=None) + "\n")
