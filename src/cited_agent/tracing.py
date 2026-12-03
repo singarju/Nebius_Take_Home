@@ -68,6 +68,7 @@ class TracingMiddleware(AgentMiddleware):
 
 def export_to_file(path: Path) -> TextIO:
     """Write finished spans as JSON lines. Returns the file so the caller can close it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     out = path.open("a", encoding="utf-8")
     provider = TracerProvider(resource=Resource.create({"service.name": "cited-agent"}))
     provider.add_span_processor(

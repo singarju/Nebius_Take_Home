@@ -128,8 +128,15 @@ GATED_RATES = ("false_accept", "false_reject")
 
 
 def regression_rates(report: dict[str, Any]) -> dict[str, float]:
-    regression = report["by_set"]["regression"]
-    return {name: regression[name]["rate"] or 0.0 for name in GATED_RATES}
+    """Raises if either regression rate has no cases: no measurement is not 0%."""
+    regression = report["by_set"].get("regression")
+    missing = [name for name in GATED_RATES if regression is None or regression[name]["n"] == 0]
+    if missing:
+        raise ValueError(
+            "the regression set has no cases to measure "
+            + " or ".join(name.replace("_", " ") for name in missing)
+        )
+    return {name: regression[name]["rate"] for name in GATED_RATES}
 
 
 def gate_failures(report: dict[str, Any], baseline: dict[str, float]) -> list[str]:

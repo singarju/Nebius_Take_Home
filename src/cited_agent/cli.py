@@ -58,7 +58,7 @@ def print_result(result: RunResult) -> None:
     console.print(escape(result.answer))
     console.rule("Sources")
     for source in result.sources:
-        console.print(f"[bold]\\[{source.id}][/bold] {escape(source.title)}\n      {source.url}")
+        console.print(f"[bold]\\[{source.id}][/bold] {escape(source.title)}\n      {escape(source.url)}")
     console.rule("Citation check")
     if result.verdict.accepted:
         console.print("[green]Passed:[/green] every sentence cites a retrieved source and its numbers match.")
@@ -141,7 +141,11 @@ def eval_command(
     report = build_report(score(load_cases(cases)))
     console.print(render(report), highlight=False, markup=False)
 
-    current = regression_rates(report)
+    try:
+        current = regression_rates(report)
+    except ValueError as err:
+        console.print(f"[bold red]Cannot gate:[/bold red] {escape(str(err))}.")
+        raise typer.Exit(code=1) from err
     stored = json.loads(baseline.read_text(encoding="utf-8")) if baseline.exists() else None
     if write_baseline:
         # Lowering the bar must be a deliberate act, or the baseline drifts up
@@ -188,35 +192,54 @@ def agent_eval_command(
         console.print("[bold red]Cannot compare:[/bold red] the runs used different questions.")
         raise typer.Exit(code=1)
 
-    records = []
-    for question in question_list:
-        result, seconds = timed(run, question, load_model(model), TavilyClient(), max_searches=max_searches)
-        record = AgentRecord.from_result(result, seconds)
-        records.append(record)
-        if capture:
-            capture_case(result, capture, "held_out")
-        status = "pass" if record.passed_final else "FAIL " + ",".join(record.issue_kinds)
-        console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
+    if previous and not previous.get("complete", True):
+        console.print("[bold red]Cannot compare:[/bold red] that run stopped before every question ran.")
+        raise typer.Exit(code=1)
 
-    summary = summarize(records)
     started = datetime.now()
-    run_doc = {
-        "date": started.date().isoformat(),
-        "started": started.isoformat(timespec="seconds"),
-        "model": model,
-        "prompt_version": prompt_version(),
-        "questions": question_list,
-        "summary": summary,
-        "records": [asdict(r) for r in records],
-    }
+    version = prompt_version()
     out_dir.mkdir(parents=True, exist_ok=True)
     # The time is in the name because repeat runs of one prompt and model are the
     # point: a date-only name made the second run overwrite the first.
     model_slug = model.replace(":", "_").replace("/", "_")
-    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{run_doc['prompt_version']}.json"
-    out.write_text(json.dumps(run_doc, indent=1) + "\n", encoding="utf-8")
+    out = out_dir / f"{started:%Y-%m-%dT%H%M%S}_{model_slug}_{version}.json"
 
-    console.print(f"\nmodel={model} prompt={run_doc['prompt_version']} saved to {out}")
+    def save(records: list[AgentRecord], complete: bool) -> dict:
+        summary = summarize(records)
+        out.write_text(
+            json.dumps(
+                {
+                    "date": started.date().isoformat(),
+                    "started": started.isoformat(timespec="seconds"),
+                    "model": model,
+                    "prompt_version": version,
+                    "questions": question_list,
+                    "complete": complete,
+                    "summary": summary,
+                    "records": [asdict(r) for r in records],
+                },
+                indent=1,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return summary
+
+    # Saved after every question, so a failed request does not throw away the paid
+    # runs before it. The file says complete only once every question has run.
+    records: list[AgentRecord] = []
+    for question in question_list:
+        result, seconds = timed(run, question, load_model(model), TavilyClient(), max_searches=max_searches)
+        record = AgentRecord.from_result(result, seconds)
+        records.append(record)
+        save(records, complete=False)
+        if capture:
+            capture_case(result, capture, "held_out")
+        status = "pass" if record.passed_final else "FAIL " + ",".join(record.issue_kinds)
+        console.print(f"{status:<20} repairs={record.repair_passes} {seconds:5.1f}s  {escape(question)}")
+    summary = save(records, complete=True)
+
+    console.print(f"\nmodel={model} prompt={version} saved to {out}")
     for name, value in summary.items():
         before = f"  (was {previous['summary'][name]})" if previous else ""
         console.print(f"  {name:<20} {value}{before}")

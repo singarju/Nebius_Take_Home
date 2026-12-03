@@ -18,16 +18,28 @@ CITATION = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 # a repair prompt that asked for [S2]. The ID is what matters, so read them as [S2].
 FULLWIDTH_CITATION = re.compile(r"【\s*(S\d+(?:\s*,\s*S\d+)*)(?:†[^】]*)?】")
 LEADING_CITATIONS = re.compile(rf"^(?:{CITATION.pattern}[\s.]*)+")
-NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# A sign or a leading decimal point is part of the number: "-20%" is not "20%", and
+# ".5" is not "5". A hyphen right after a digit ("13.6-15.6%") is a range, not a sign.
+NUMBER = re.compile(r"(?<![\w.])[-−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)|\d[\d,]*(?:\.\d+)?")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
-# A break after these is not a sentence end ("45% of U.S. adults", "e.g. Bing").
-ABBREVIATION = re.compile(
-    r"(?:\b(?:[A-Za-z]\.){2,}|\b(?:e\.g|i\.e|etc|vs|approx|Inc|Ltd|Corp|Co|Dr|Mr|Mrs|Ms|No)\.)$"
-)
+# A break after these is never a sentence end ("e.g. Bing", "Dr. Lee").
+NEVER_ENDS_SENTENCE = re.compile(r"\b(?:e\.g|i\.e|vs|approx|Dr|Mr|Mrs|Ms|No)\.$")
+# These can end a sentence ("... grew in the U.S. Lumora is ..."), so a break after
+# them only joins when the next word is lowercase or a number ("45% of U.S. adults").
+# Joining on a capital would let an uncited sentence hide inside a cited one; splitting
+# instead risks a false reject, which is the safer error.
+MAY_END_SENTENCE = re.compile(r"(?:\b(?:[A-Za-z]\.){2,}|\b(?:etc|Inc|Ltd|Corp|Co)\.)$")
+CONTINUES_SENTENCE = re.compile(r"^[a-z0-9]")
 # Words after a sentence's last citation that make an uncited claim of their own
 # ("... [S1], and Lumora will acquire Google."). Short tails like "in 2025." are fine.
 MAX_UNCITED_TAIL_WORDS = 3
 WORD = re.compile(r"[A-Za-z]+")
+# A citation inside a leading attribution covers the rest of the sentence:
+# "According to its annual report [S1], revenue rose 38%."
+ATTRIBUTION_LEAD = re.compile(
+    rf"^(?:According to|As (?:reported|stated|noted|shown) (?:in|by)|Per|Citing|In)\b"
+    rf"[^\[\].!?]{{0,80}}{CITATION.pattern}\s*,"
+)
 
 
 @dataclass(frozen=True)
@@ -68,7 +80,10 @@ def split_claims(answer: str) -> list[str]:
 def _sentences(line: str) -> list[str]:
     sentences: list[str] = []
     for part in SENTENCE_BREAK.split(line):
-        if sentences and ABBREVIATION.search(sentences[-1]):
+        if sentences and (
+            NEVER_ENDS_SENTENCE.search(sentences[-1])
+            or (MAY_END_SENTENCE.search(sentences[-1]) and CONTINUES_SENTENCE.match(part))
+        ):
             sentences[-1] = f"{sentences[-1]} {part}"
         else:
             sentences.append(part)
@@ -80,7 +95,12 @@ def cited_ids(claim: str) -> list[str]:
 
 
 def _numbers(text: str) -> set[str]:
-    return {n.replace(",", "").rstrip(".") for n in NUMBER.findall(text)}
+    numbers = set()
+    for raw in NUMBER.findall(text):
+        n = raw.replace(",", "").replace("−", "-").rstrip(".")
+        sign, n = ("-", n[1:]) if n.startswith("-") else ("", n)
+        numbers.add(sign + ("0" + n if n.startswith(".") else n))  # ".5" and "0.5" match
+    return numbers
 
 
 def verify(answer: str, registry: SourceRegistry) -> Verdict:
@@ -97,8 +117,11 @@ def verify(answer: str, registry: SourceRegistry) -> Verdict:
         if not ids:
             issues.append(Issue("uncited", claim, "claim has no citation"))
             continue
-        tail = claim[[*CITATION.finditer(claim)][-1].end() :]
-        if len(WORD.findall(tail)) > MAX_UNCITED_TAIL_WORDS:
+        last_citation_end = [*CITATION.finditer(claim)][-1].end()
+        lead = ATTRIBUTION_LEAD.match(claim)
+        tail = claim[last_citation_end:]
+        attributed = lead is not None and last_citation_end <= lead.end()
+        if not attributed and len(WORD.findall(tail)) > MAX_UNCITED_TAIL_WORDS:
             issues.append(
                 Issue("uncited", claim, f"text after the last citation is uncited: {tail.strip()!r}")
             )

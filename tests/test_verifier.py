@@ -89,8 +89,42 @@ def test_abbreviations_do_not_split_sentences():
     ]
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Most growth came from the U.S. Revenue grew 20% in 2025 [S1].",
+        "The firm sells chips, servers, etc. Revenue grew 20% in 2025 [S1].",
+        "It was bought by Acme Inc. Revenue grew 20% in 2025 [S1].",
+    ],
+)
+def test_uncited_sentence_cannot_hide_behind_an_abbreviation(answer):
+    # Found by an adversarial review: "U.S." used to join the next sentence.
+    assert "uncited" in kinds(answer)
+
+
+def test_initialism_mid_sentence_does_not_split():
+    assert split_claims("Revenue in the U.S. rose 20% [S1].") == ["Revenue in the U.S. rose 20% [S1]."]
+
+
 def test_short_tail_after_citation_is_allowed():
     assert kinds("Revenue grew 20% [S1] in 2025.") == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "According to its annual report [S1], revenue grew 20% in 2025.",
+        "As reported by the company [S1], revenue grew 20% in 2025.",
+        "In its 2025 report [S1], the firm said revenue grew 20%.",
+    ],
+)
+def test_citation_in_a_leading_attribution_covers_the_sentence(answer):
+    # Found by an adversarial review: the uncited-tail rule rejected these.
+    assert kinds(answer) == []
+
+
+def test_leading_attribution_still_checks_numbers():
+    assert kinds("According to its annual report [S1], revenue grew 30% in 2025.") == ["number"]
 
 
 # Known gaps: the number check only asks whether each number appears somewhere in
@@ -114,3 +148,25 @@ def test_known_gap_number_check_ignores_what_the_number_measures(answer, what_is
 def test_wrong_meaning_is_a_known_gap():
     # Reversed claim with matching numbers and a valid citation passes.
     assert verify("Revenue fell 20% in 2025 [S1].", REGISTRY).accepted
+
+
+def test_quoted_sentence_after_a_citation_is_its_own_claim():
+    assert kinds('Revenue grew 20% in 2025 [S1]. "Profits doubled."') == ["uncited"]
+
+
+def test_sign_and_leading_decimal_are_part_of_the_number():
+    registry = SourceRegistry.from_sources(
+        [
+            Source(
+                "S1", "https://a", "A", "The change was -20% and the rate was .5 points, a 13.6-15.6% range."
+            )
+        ]
+    )
+
+    def check(answer):
+        return [i.kind for i in verify(answer, registry).issues]
+
+    assert check("The change was 20% [S1].") == ["number"]
+    assert check("The rate was 5 points [S1].") == ["number"]
+    assert check("The change was -20% and the rate was 0.5 points [S1].") == []
+    assert check("Growth was 13.6-15.6% [S1].") == []  # a range, not a negative number

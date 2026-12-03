@@ -247,13 +247,21 @@ Jaeger, Langfuse, or Phoenix means adding one in `tracing.export_to_file`.
 ## How I used AI
 
 - **What AI drafted:** the code and tests, the synthetic cases (one agent wrote the
-  wrong-meaning attacks, another labeled every case blind), and first drafts of these docs.
+  wrong-meaning attacks, another labeled every case blind), the case notes, and first
+  drafts of these docs.
 - **What I decided:** the plan and scope, before any code. Every label in dispute, and
   both live labels. When to keep the verifier strict and when to relax it. Which review
   findings to act on.
-- **What I checked:** I ran the agent live with real keys, read the answers against
-  their sources, rewrote every case note to say what I checked ([39b467f], [c8b468c]),
-  and had a separate agent review the PR adversarially.
+- **What I checked:** I ran the agent live with real keys and read the answers against
+  their sources. An agent drafted each case note from the case's sources ([39b467f]).
+  Two notes needed a correction:
+  - `arctic-bad`: my example said S1 records Denmark's deferral. It is in S2, and the
+    note now says S2.
+  - `velo-ok`: the answer calls S2's test "independent", but S2 says only "our test".
+    The label stays correct and the note flags the wording.
+
+  I checked each note against its sources and signed them off ([c8b468c]). A separate
+  agent reviewed the PR adversarially.
 - **What live runs caught**, each fixed in its own commit:
   - An empty answer passed the verifier, because no sentences meant no failures ([cb44e02]).
   - Nemotron's hidden reasoning used 8,343 output tokens and returned nothing ([4ae9458]).
@@ -297,7 +305,10 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
   source. Pinned by `test_known_gap_*` tests. It is also strict the other way:
   "$16 billion" for "$16.28 billion" is flagged.
 - **Sentence splitting is heuristic.** It handles common abbreviations and treats more
-  than three words after a sentence's last citation as uncited, but it is not a parser.
+  than three words after a sentence's last citation as uncited, unless the citation
+  sits in a leading attribution ("According to its report [S1], ..."). When it can't
+  tell whether "U.S." ends a sentence, it splits, so it can reject a correct
+  "U.S. Treasury" sentence. It is not a parser.
 - **The agent skips search on some questions.** Found by the agent eval, not yet fixed.
 - **Small, mostly synthetic data.** 22 verifier cases (20 synthetic) and 6 agent
   questions. Agent-written attacks match errors an agent finds easy to write. The
@@ -306,8 +317,8 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
   5/6 on first try. The agent eval is not in CI.
 - **Search results are Tavily snippets.** A claim can be true on the page but absent
   from the snippet, which the verifier treats as unsupported.
-- **Not tested offline:** the trace file exporter, `init_chat_model` providers, and
-  the CLI paths for `--trace` and run failure. Line coverage is 97%.
+- **Not tested offline:** `init_chat_model` providers other than Nebius, and the
+  `ask` path when a run raises. Line coverage is 99%.
 
 ## Repository
 
@@ -315,7 +326,7 @@ Full log in [`docs/DECISIONS.md`](docs/DECISIONS.md). The main ones:
 src/cited_agent/          agent, verifier, registry, tools, tracing, prompts, CLI
 src/cited_agent/evals/    verifier eval (cases, report, gate) and agent eval
 evals/                    cases.jsonl (22 labeled), baseline.json, questions.txt, agent_runs/
-tests/                    74 offline tests, fake model and fake Tavily
+tests/                    89 offline tests, fake model and fake Tavily
 docs/                     DECISIONS.md, sample_trace.jsonl, sample_report.txt
 TECHNICAL_STATEMENT.md
 ```

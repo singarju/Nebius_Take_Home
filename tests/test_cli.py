@@ -174,3 +174,75 @@ def test_repeat_agent_eval_runs_do_not_overwrite(offline, tmp_path, monkeypatch)
         args = ["agent-eval", "--questions", str(questions), "--out-dir", str(runs)]
         assert runner.invoke(app, args).exit_code == 0
     assert len(list(runs.iterdir())) == 2
+
+
+def test_agent_eval_records_the_time_before_the_questions_run(offline, tmp_path, monkeypatch):
+    questions = tmp_path / "questions.txt"
+    questions.write_text("How did revenue change?\n")
+    runs = tmp_path / "runs"
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    clock = iter([datetime(2026, 12, 3, 10, 0, 0), datetime(2026, 12, 3, 10, 5, 0)])
+    monkeypatch.setattr(
+        "cited_agent.cli.datetime", type("Clock", (), {"now": staticmethod(lambda: next(clock))})
+    )
+    args = ["agent-eval", "--questions", str(questions), "--out-dir", str(runs)]
+    assert runner.invoke(app, args).exit_code == 0
+    [out] = runs.iterdir()
+    assert json.loads(out.read_text())["started"] == "2026-12-03T10:00:00"
+    assert out.name.startswith("2026-12-03T100000_")
+
+
+def test_source_url_is_printed_as_text_not_markup(offline, monkeypatch):
+    hostile = [{**RESULTS[0], "url": "https://evil.example/a[/bold][red]x[/red]"}]
+    monkeypatch.setattr("tavily.TavilyClient", lambda: FakeTavily(hostile))
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    result = runner.invoke(app, ["ask", "q"])
+    assert result.exit_code == 0, result.output
+    assert "https://evil.example/a[/bold][red]x[/red]" in result.output
+
+
+def test_trace_creates_its_directory(offline, tmp_path):
+    offline(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))
+    path = tmp_path / "traces" / "run.jsonl"
+    assert runner.invoke(app, ["ask", "q", "--trace", str(path)]).exit_code == 0
+    assert path.exists()
+
+
+def test_gate_refuses_a_regression_set_with_no_incorrect_answers(tmp_path):
+    rows = [json.loads(line) for line in (FIXTURES / "report_cases.jsonl").read_text().splitlines()]
+    only_correct = [r for r in rows if r["label"] == "correct"]
+    for r in only_correct:
+        r["set"] = "regression"
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text("".join(json.dumps(r) + "\n" for r in only_correct))
+    result = runner.invoke(app, ["eval", "--cases", str(cases), "--baseline", str(tmp_path / "b.json")])
+    assert result.exit_code == 1
+    assert "Cannot gate" in result.output and "false accept" in result.output
+
+
+def test_agent_eval_keeps_finished_questions_when_a_later_one_fails(offline, tmp_path, monkeypatch):
+    questions = tmp_path / "questions.txt"
+    questions.write_text("First?\nSecond?\n")
+    runs = tmp_path / "runs"
+    models = iter([fake_model(search_call("q"), final("Revenue grew 20% in 2025 [S1]."))])
+
+    def load(spec):
+        try:
+            return next(models)
+        except StopIteration:
+            raise RuntimeError("provider down") from None
+
+    offline()
+    monkeypatch.setattr("cited_agent.cli.load_model", load)
+    result = runner.invoke(app, ["agent-eval", "--questions", str(questions), "--out-dir", str(runs)])
+    assert result.exit_code != 0
+    [out] = runs.iterdir()
+    saved = json.loads(out.read_text())
+    assert saved["complete"] is False
+    assert len(saved["records"]) == 1
+
+    compared = runner.invoke(
+        app, ["agent-eval", "--questions", str(questions), "--out-dir", str(runs), "--compare", str(out)]
+    )
+    assert compared.exit_code == 1
+    assert "stopped before every question ran" in compared.output
